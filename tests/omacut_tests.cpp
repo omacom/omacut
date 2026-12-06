@@ -30,6 +30,7 @@
 #include <QTemporaryDir>
 
 #include <cstdio>
+#include <limits>
 #include <memory>
 
 #include "backend.h"
@@ -151,11 +152,16 @@ public:
         : QObject(parent), m_source(std::move(source)), m_duration(duration) {
         timeline.reset(duration);
         if (!m_source.isEmpty())
-            m_videos = {QVariantMap{{QStringLiteral("url"), m_source}, {QStringLiteral("thumbKey"), nextThumbKey()}}};
+            m_videos = {videoMap()};
     }
 
     QUrl source() const { return m_source; }
     QVariantList videos() const { return m_videos; }
+    // A video as the real backend lists one, frame size included.
+    QVariantMap videoMap() const {
+        return QVariantMap{{QStringLiteral("url"), m_source}, {QStringLiteral("thumbKey"), nextThumbKey()},
+                           {QStringLiteral("width"), 640}, {QStringLiteral("height"), 480}};
+    }
     bool busy() const { return m_exporting; }
     bool probing() const { return false; }
     bool exporting() const { return m_exporting; }
@@ -189,7 +195,7 @@ public:
     }
     // What choosing a video of this length in the add dialog does.
     void addVideoOfLength(double duration, double t) {
-        m_videos.append(QVariantMap{{QStringLiteral("url"), m_source}, {QStringLiteral("thumbKey"), nextThumbKey()}});
+        m_videos.append(videoMap());
         emit videosChanged();
         timeline.addSource(duration, t);
     }
@@ -348,6 +354,8 @@ private slots:
     void shownFrameIsTheLastToStartByThen();
     void saveFrameTakesTheFrameOnScreen();
     void exportOddSizedWebmWritesEvenMp4();
+    void exportCroppedClipWritesCroppedMp4();
+    void exportFitsCropsIntoTheFirstClipsFrame();
     void exportKeepsOnlyTheClipsFromTheDialog();
     void exportJoinsDifferentVideos();
     void exportSkipsClipsWhoseVideoIsGone();
@@ -372,6 +380,7 @@ private slots:
     void qmlZoomFocusesTheClip();
     void qmlTrimKeepsTheTimelineScale();
     void qmlZoomingOutRestoresTheFilmstrip();
+    void qmlCropModeCropsTheClipUnderThePlayhead();
     void qmlTimelineViewDependsOnlyOnTheEdit_data();
     void qmlTimelineViewDependsOnlyOnTheEdit();
     void qmlTrackRefitsAfterRemovingClips();
@@ -390,6 +399,8 @@ private slots:
     void qmlHelpOverlayBlocksEditingKeys();
     void timelineSplitsTrimsAndJoins();
     void timelineUndoesAGestureAsOneStep();
+    void timelineCropsAClipUndoably();
+    void cropMarksTheEditUnexported();
     void timelineTracksUnexportedCuts();
     void timelineAddsAndMovesVideos();
     void timelineSeeksAcrossARealCut();
@@ -399,10 +410,13 @@ private slots:
     void timelineAnswersWhereTimesFall();
     void timelineEditsAtATime();
     void trimArgsReencodeForPreciseCuts();
+    void trimArgsCropBeforeFitting();
     void trimArgsConcatenateTheRanges();
     void trimArgsFitDifferentVideosTogether();
     void trimArgsScaleTheShorterSide();
     void exportHeightsNeverUpscale();
+    void cropClampsIntoTheFrame();
+    void cropPixelsRoundDownToEven();
     void thumbnailPastTheLastFrameShowsTheLastOne();
     void themeAccentReadsOmarchyColors();
     void themeAccentForegroundKeepsContrast();
@@ -1197,6 +1211,75 @@ void BackendTests::exportOddSizedWebmWritesEvenMp4() {
     QVERIFY(info.ok);
     QCOMPARE(info.width, 32);
     QCOMPARE(info.height, 34);
+}
+
+void BackendTests::exportCroppedClipWritesCroppedMp4() {
+    // A 64x48 clip keeping its middle half exports that half: the crop is the
+    // frame, with no letterbox around it and no odd side for libx264 to refuse.
+    const QString source = makeVideo(QStringLiteral("crop-source.mp4"), 1.0, false,
+                                     QStringLiteral("64x48"));
+    QVERIFY(!source.isEmpty());
+
+    ThumbProvider provider;
+    Backend backend(&provider, new FakeFilePicker);
+    QSignalSpy doneSpy(&backend, &Backend::exportDone);
+    QSignalSpy failedSpy(&backend, &Backend::exportFailed);
+    QVERIFY(backend.load(QUrl::fromLocalFile(source)));
+    waitForProbe(backend);
+    waitForBackgroundWork(backend);
+
+    backend.timeline()->setCrop(0, 0.25, 0.25, 0.5, 0.5);
+    const QString outPath = m_dir.filePath(QStringLiteral("cropped-export.mp4"));
+    backend.exportClips(QUrl::fromLocalFile(outPath), backend.timeline()->clips());
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    QCOMPARE(doneSpy.count(), 1);
+
+    const ffmpeg::VideoInfo info = ffmpeg::probe(outPath);
+    QVERIFY2(info.ok, qPrintable(info.error));
+    QCOMPARE(info.width, 32);
+    QCOMPARE(info.height, 24);
+}
+
+void BackendTests::exportFitsCropsIntoTheFirstClipsFrame() {
+    // The first clip's crop is the export's frame, and the next video is
+    // letterboxed into it exactly as it is into a whole frame.
+    const QString first = makeVideo(QStringLiteral("crop-first.mp4"), 1.0, false,
+                                    QStringLiteral("64x48"));
+    const QString second = makeVideo(QStringLiteral("crop-second.mp4"), 1.0, false,
+                                     QStringLiteral("32x32"));
+    QVERIFY(!first.isEmpty() && !second.isEmpty());
+
+    ThumbProvider provider;
+    auto *picker = new FakeFilePicker;
+    Backend backend(&provider, picker);
+    QSignalSpy doneSpy(&backend, &Backend::exportDone);
+    QSignalSpy failedSpy(&backend, &Backend::exportFailed);
+    QVERIFY(backend.load(QUrl::fromLocalFile(first)));
+    waitForProbe(backend);
+    waitForBackgroundWork(backend);
+    QVERIFY(backend.addVideo(QUrl::fromLocalFile(second), backend.timeline()->duration()));
+    waitForProbe(backend);
+    waitForBackgroundWork(backend);
+    Timeline *timeline = backend.timeline();
+    QCOMPARE(timeline->clips().size(), 2);
+
+    // The top half of the first, 64x24: shorter than every preset, so only
+    // Original is offered — cropping never upscales.
+    timeline->setCrop(0, 0.0, 0.0, 1.0, 0.5);
+    backend.exportDialog();
+    QCOMPARE(picker->exportCount, 1);
+    QCOMPARE(picker->lastScaleHeights, QList<int>{});
+
+    const QString outPath = m_dir.filePath(QStringLiteral("cropped-mixed-export.mp4"));
+    backend.exportClips(QUrl::fromLocalFile(outPath), timeline->clips());
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+
+    const ffmpeg::VideoInfo info = ffmpeg::probe(outPath);
+    QVERIFY2(info.ok, qPrintable(info.error));
+    QCOMPARE(info.width, 64);
+    QCOMPARE(info.height, 24);
 }
 
 QString BackendTests::makeVideo(const QString &name, double duration, bool audio, const QString &size,
@@ -2794,6 +2877,86 @@ void BackendTests::timelineUndoesAGestureAsOneStep() {
     QVERIFY(!timeline.canUndo());
 }
 
+void BackendTests::timelineCropsAClipUndoably() {
+    Timeline timeline;
+    timeline.reset(10.0);
+    QVERIFY(timeline.clips().value(0).crop.full());
+
+    const edit::Crop cropped{0.25, 0.25, 0.5, 0.5};
+    timeline.setCrop(0, cropped.x, cropped.y, cropped.width, cropped.height);
+    QCOMPARE(timeline.clips().value(0).crop, cropped);
+    // QML reads the crop with the clip's other fields.
+    const QVariantMap clip = timeline.clipList().value(0).toMap();
+    QCOMPARE(clip.value(QStringLiteral("cropX")).toDouble(), 0.25);
+    QCOMPARE(clip.value(QStringLiteral("cropY")).toDouble(), 0.25);
+    QCOMPARE(clip.value(QStringLiteral("cropW")).toDouble(), 0.5);
+    QCOMPARE(clip.value(QStringLiteral("cropH")).toDouble(), 0.5);
+    // Cropping doesn't touch the timing.
+    QCOMPARE(timeline.duration(), 10.0);
+
+    // Out of the frame, it's clamped in on the way.
+    timeline.setCrop(0, 0.9, -0.5, 0.5, 0.5);
+    QCOMPARE(timeline.clips().value(0).crop, (edit::Crop{0.5, 0.0, 0.5, 0.5}));
+
+    // A drag reports as it runs and undoes in one step.
+    timeline.beginGesture();
+    timeline.setCrop(0, 0.1, 0.1, 0.3, 0.3);
+    timeline.setCrop(0, 0.2, 0.2, 0.4, 0.4);
+    timeline.endGesture();
+    QCOMPARE(timeline.clips().value(0).crop, (edit::Crop{0.2, 0.2, 0.4, 0.4}));
+    timeline.undo();
+    QCOMPARE(timeline.clips().value(0).crop, (edit::Crop{0.5, 0.0, 0.5, 0.5}));
+    timeline.undo();
+    QCOMPARE(timeline.clips().value(0).crop, cropped);
+    timeline.undo();
+    QVERIFY(timeline.clips().value(0).crop.full());
+    timeline.redo();
+    QCOMPARE(timeline.clips().value(0).crop, cropped);
+
+    // Resetting crops like any other change, and does nothing when the frame
+    // is whole already.
+    timeline.resetCrop(0);
+    QVERIFY(timeline.clips().value(0).crop.full());
+    const bool couldUndo = timeline.canUndo();
+    timeline.beginGesture();
+    timeline.resetCrop(0);
+    timeline.endGesture();
+    QVERIFY(timeline.clips().value(0).crop.full());
+    QCOMPARE(timeline.canUndo(), couldUndo);
+
+    // A split hands the frame it was showing to both halves.
+    timeline.reset(10.0);
+    timeline.setCrop(0, 0.1, 0.2, 0.6, 0.5);
+    timeline.split(4.0);
+    QCOMPARE(timeline.clips().size(), 2);
+    QCOMPARE(timeline.clips().value(0).crop, (edit::Crop{0.1, 0.2, 0.6, 0.5}));
+    QCOMPARE(timeline.clips().value(1).crop, (edit::Crop{0.1, 0.2, 0.6, 0.5}));
+    // Cropping one half leaves the other alone, and keeps them apart for
+    // export: concat takes one frame size.
+    timeline.setCrop(1, 0.0, 0.0, 0.5, 0.5);
+    QCOMPARE(timeline.clips().value(0).crop, (edit::Crop{0.1, 0.2, 0.6, 0.5}));
+    QCOMPARE(edit::merged(timeline.clips()).size(), 2);
+}
+
+void BackendTests::cropMarksTheEditUnexported() {
+    Timeline timeline;
+    timeline.reset(10.0);
+    QVERIFY(!timeline.unexported());
+
+    // Cropping the whole video is an edit, like a cut.
+    timeline.setCrop(0, 0.25, 0.25, 0.5, 0.5);
+    QVERIFY(timeline.unexported());
+    timeline.resetCrop(0);
+    QVERIFY(!timeline.unexported());
+
+    // Exported as it stands, the crop is saved; cropping further isn't.
+    timeline.setCrop(0, 0.25, 0.25, 0.5, 0.5);
+    timeline.markExported(timeline.clips());
+    QVERIFY(!timeline.unexported());
+    timeline.setCrop(0, 0.1, 0.1, 0.5, 0.5);
+    QVERIFY(timeline.unexported());
+}
+
 void BackendTests::timelineTracksUnexportedCuts() {
     Timeline timeline;
     timeline.reset(10.0);
@@ -2929,6 +3092,42 @@ void BackendTests::trimArgsFitDifferentVideosTogether() {
                             "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]"));
 }
 
+void BackendTests::trimArgsCropBeforeFitting() {
+    // The crop is turned into the source's pixels, and taken before the frame
+    // is fitted into the export's frame.
+    const QList<ffmpeg::Segment> cropped = {
+        {QStringLiteral("in.mp4"), 0.0, 1.0, false, edit::Crop{0.5, 0.5, 0.5, 0.5}, 1920, 1080}};
+    QCOMPARE(filterGraph(ffmpeg::trimArgs(cropped, QStringLiteral("out.mp4"), 960, 540)),
+             QStringLiteral("[0:V:0]scale='trunc(iw*sar/2)*2':ih,setsar=1,"
+                            "crop=960:540:960:540,"
+                            "scale=960:540:force_original_aspect_ratio=decrease,"
+                            "pad=960:540:-1:-1,setsar=1,format=yuv420p[v0];"
+                            "[v0]concat=n=1:v=1:a=0[v]"));
+
+    // Odd pixels round down, so the encoder never sees an odd side.
+    const QList<ffmpeg::Segment> odd = {
+        {QStringLiteral("in.mp4"), 0.0, 1.0, false, edit::Crop{0.0, 0.0, 0.51, 0.51}, 100, 100}};
+    QVERIFY(filterGraph(ffmpeg::trimArgs(odd, QStringLiteral("out.mp4"), 50, 50))
+                .contains(QStringLiteral("crop=50:50:0:0,")));
+
+    // Two crops of one video are cut together the way two videos are: each
+    // keeps its own rectangle, fitted into the first clip's frame.
+    const QList<ffmpeg::Segment> different = {
+        {QStringLiteral("in.mp4"), 0.0, 1.0, false, edit::Crop{0.0, 0.0, 0.5, 0.5}, 640, 480},
+        {QStringLiteral("in.mp4"), 2.0, 3.0, false, edit::Crop{0.5, 0.5, 0.5, 0.5}, 640, 480}};
+    const QString twoCrops = filterGraph(
+        ffmpeg::trimArgs(different, QStringLiteral("out.mp4"), 320, 240));
+    QVERIFY2(twoCrops.contains(QStringLiteral("crop=320:240:0:0,")), qPrintable(twoCrops));
+    QVERIFY2(twoCrops.contains(QStringLiteral("crop=320:240:320:240,")), qPrintable(twoCrops));
+
+    // An uncropped segment is encoded exactly as before: no crop filter.
+    const QList<ffmpeg::Segment> whole = {
+        {QStringLiteral("in.mp4"), 0.0, 1.0, false, edit::Crop{}, 1920, 1080}};
+    QCOMPARE(filterGraph(ffmpeg::trimArgs(whole, QStringLiteral("out.mp4"), 1920, 1080)),
+             QStringLiteral("[0:V:0]concat=n=1:v=1:a=0[joined];"
+                            "[joined]crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0[v]"));
+}
+
 void BackendTests::trimArgsScaleTheShorterSide() {
     const QList<ffmpeg::Segment> segment = {{QStringLiteral("in.mp4"), 0.0, 1.0, true}};
 
@@ -2956,6 +3155,53 @@ void BackendTests::exportHeightsNeverUpscale() {
     // At or below a target there's nothing to gain, so it isn't offered.
     QCOMPARE(Backend::exportHeights(1280, 720), QList<int>{});
     QCOMPARE(Backend::exportHeights(0, 0), QList<int>{});
+}
+
+void BackendTests::cropClampsIntoTheFrame() {
+    // A clip starts with the whole frame.
+    QVERIFY(edit::Crop().full());
+
+    // Inside the frame, a crop is kept as asked.
+    QCOMPARE(edit::clampCrop(0.25, 0.5, 0.5, 0.25), (edit::Crop{0.25, 0.5, 0.5, 0.25}));
+
+    // Past an edge it's pushed back inside instead: 0 <= x and x + width <= 1.
+    QCOMPARE(edit::clampCrop(-0.5, -1.0, 0.5, 0.5), (edit::Crop{0.0, 0.0, 0.5, 0.5}));
+    QCOMPARE(edit::clampCrop(0.9, 0.9, 0.5, 0.5), (edit::Crop{0.5, 0.5, 0.5, 0.5}));
+
+    // A handle can neither shrink the crop to nothing nor grow it past the frame.
+    QCOMPARE(edit::clampCrop(0.1, 0.1, 0.0, -1.0),
+             (edit::Crop{0.1, 0.1, edit::minimumCrop, edit::minimumCrop}));
+    QCOMPARE(edit::clampCrop(0.0, 0.0, 2.0, 3.0), (edit::Crop{0.0, 0.0, 1.0, 1.0}));
+
+    // A broken number, as QML arithmetic can hand over, reads as the whole
+    // frame rather than leaving a NaN crop on a clip.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(edit::clampCrop(nan, nan, nan, nan).full());
+}
+
+void BackendTests::cropPixelsRoundDownToEven() {
+    // An even frame crop comes out as asked.
+    QCOMPARE(edit::cropPixels({0.0, 0.0, 1.0, 1.0}, 1920, 1080),
+             (edit::CropRect{0, 0, 1920, 1080}));
+    QCOMPARE(edit::cropPixels({0.5, 0.5, 0.5, 0.5}, 1920, 1080),
+             (edit::CropRect{960, 540, 960, 540}));
+
+    // Sides round down, never up: w - (w % 2), so H.264 never sees an odd one.
+    QCOMPARE(edit::cropPixels({0.0, 0.0, 0.51, 0.51}, 100, 100),
+             (edit::CropRect{0, 0, 50, 50}));
+
+    // An odd frame keeps even sides and even offsets inside it, and the crop
+    // never reaches past the edge.
+    QCOMPARE(edit::cropPixels({0.0, 0.0, 1.0, 1.0}, 33, 35), (edit::CropRect{0, 0, 32, 34}));
+    const edit::CropRect half = edit::cropPixels({0.5, 0.5, 0.5, 0.5}, 33, 35);
+    QCOMPARE(half.x % 2, 0);
+    QCOMPARE(half.y % 2, 0);
+    QVERIFY(half.x + half.width <= 33);
+    QVERIFY(half.y + half.height <= 35);
+
+    // Never smaller than 2x2, whatever fraction it's handed.
+    QCOMPARE(edit::cropPixels({0.0, 0.0, 0.001, 0.001}, 1920, 1080),
+             (edit::CropRect{0, 0, 2, 2}));
 }
 
 void BackendTests::thumbnailPastTheLastFrameShowsTheLastOne() {
@@ -3825,6 +4071,96 @@ static QList<bool> continuity(const edit::Clips &clips) {
     return result;
 }
 
+void BackendTests::qmlCropModeCropsTheClipUnderThePlayhead() {
+    ShortcutBackend backend(placeholderUrl(m_dir), 20.0);
+    QmlHarness harness(backend);
+    QQuickWindow *window = showEditor(harness, backend);
+    QVERIFY2(window, qPrintable(mainQmlPath()));
+
+    QQuickItem *overlay = window->findChild<QQuickItem *>(QStringLiteral("cropOverlay"));
+    QVERIFY(overlay);
+
+    // C enters crop mode and leaves it again; so does Escape.
+    QTest::keyClick(window, Qt::Key_C);
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("cropMode").toBool(), true, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(overlay->isVisible(), 3000);
+    QTest::keyClick(window, Qt::Key_C);
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("cropMode").toBool(), false, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(!overlay->isVisible(), 3000);
+    QTest::keyClick(window, Qt::Key_C);
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("cropMode").toBool(), true, 3000);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("cropMode").toBool(), false, 3000);
+
+    // The overlay frames the whole video frame in crop mode.
+    QTest::keyClick(window, Qt::Key_C);
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("cropMode").toBool(), true, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(overlay->property("kept").toRectF().width() > 0, 3000);
+    const QRectF kept = overlay->property("kept").toRectF();
+    auto at = [&](const QPointF &point) { return overlay->mapToScene(point).toPoint(); };
+
+    // Dragging the top left handle inwards keeps the other edges where they
+    // are, and the whole drag is one undo step.
+    const QPoint corner = at(kept.topLeft());
+    QTest::mouseMove(window, corner);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, corner);
+    const QPointF inwards = kept.topLeft() + QPointF(kept.width() / 4, kept.height() / 4);
+    QTest::mouseMove(window, at(inwards));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at(inwards));
+
+    const edit::Crop crop = backend.timeline.clips().value(0).crop;
+    QVERIFY2(!crop.full(), qPrintable(QStringLiteral("x %1 width %2").arg(crop.x).arg(crop.width)));
+    QVERIFY2(qAbs(crop.x - 0.25) < 0.03, qPrintable(QString::number(crop.x)));
+    QVERIFY2(qAbs(crop.y - 0.25) < 0.03, qPrintable(QString::number(crop.y)));
+    QVERIFY2(qAbs(crop.x + crop.width - 1.0) < 0.03, qPrintable(QString::number(crop.width)));
+    QVERIFY2(qAbs(crop.y + crop.height - 1.0) < 0.03, qPrintable(QString::number(crop.height)));
+
+    // A cropped frame is an edit, so quitting asks first.
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("unexported").toBool(), true, 3000);
+    QTest::keyClick(window, Qt::Key_Q);
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("quitConfirmVisible").toBool(), true, 3000);
+    // Behind the confirmation C is the dialog's own Cancel: it backs out and
+    // never reaches crop mode.
+    QTest::keyClick(window, Qt::Key_C);
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("quitConfirmVisible").toBool(), false, 3000);
+    QCOMPARE(window->property("cropMode").toBool(), true);
+
+    // One undo step for the drag puts the whole frame back.
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QTRY_VERIFY_WITH_TIMEOUT(backend.timeline.clips().value(0).crop.full(), 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("unexported").toBool(), false, 3000);
+
+    // Reset crops back to the whole frame without leaving crop mode.
+    backend.timeline.setCrop(0, 0.1, 0.1, 0.4, 0.4);
+    QQuickItem *reset = window->findChild<QQuickItem *>(QStringLiteral("cropReset"));
+    QVERIFY(reset);
+    QTRY_VERIFY_WITH_TIMEOUT(reset->isEnabled(), 3000);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      reset->mapToScene(QPointF(reset->width() / 2, reset->height() / 2)).toPoint());
+    QTRY_VERIFY_WITH_TIMEOUT(backend.timeline.clips().value(0).crop.full(), 3000);
+    QCOMPARE(window->property("cropMode").toBool(), true);
+
+    // Done leaves crop mode, with the frame kept.
+    backend.timeline.setCrop(0, 0.0, 0.5, 1.0, 0.5);
+    QQuickItem *done = window->findChild<QQuickItem *>(QStringLiteral("cropDone"));
+    QVERIFY(done);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      done->mapToScene(QPointF(done->width() / 2, done->height() / 2)).toPoint());
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("cropMode").toBool(), false, 3000);
+    QCOMPARE(backend.timeline.clips().value(0).crop, (edit::Crop{0.0, 0.5, 1.0, 0.5}));
+
+    // Out of crop mode the preview shows the cropped framing: half the frame
+    // kept means the whole frame is drawn twice as tall, shifted up, at its
+    // own shape, and the stage clips the rest away.
+    QQuickItem *videoOut = window->findChild<QQuickItem *>(QStringLiteral("videoOutput"));
+    QQuickItem *stage = videoOut ? videoOut->parentItem() : nullptr;
+    QVERIFY(videoOut && stage);
+    QTRY_VERIFY_WITH_TIMEOUT(videoOut->height() > stage->height() + 1, 3000);
+    QVERIFY2(qAbs(videoOut->width() / videoOut->height() - 640.0 / 480.0) < 0.01,
+             qPrintable(QStringLiteral("%1x%2").arg(videoOut->width()).arg(videoOut->height())));
+    QVERIFY(videoOut->y() < 0);
+}
+
 void BackendTests::qmlTimelineViewDependsOnlyOnTheEdit_data() {
     QTest::addColumn<quint32>("seed");
     // More with OMACUT_FUZZ_SEEDS=n, e.g. before a release, and against a real
@@ -4084,6 +4420,14 @@ int main(int argc, char *argv[]) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
         qputenv("QT_QUICK_BACKEND", "software");
     }
+    // A desktop platform theme can talk to the XDG portal as it starts:
+    // Omarchy's reads the appearance from it and checks the file chooser's
+    // version. On the private bus portalPickerReplacesAnUnansweredRequest
+    // brings up that query finds nothing, and Qt remembers the interface as
+    // missing for the connection, so the fake portal registered a moment later
+    // is never reached. The tests drive no desktop theme, and Qt's own default
+    // one leaves the portal alone, so none is loaded here.
+    qunsetenv("QT_QPA_PLATFORMTHEME");
     QGuiApplication app(argc, argv);
     QTEST_SET_MAIN_SOURCE_PATH
     BackendTests tests;

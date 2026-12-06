@@ -12,7 +12,11 @@ QVariantList Timeline::clipList() const {
                                   {QStringLiteral("in"), clip.in},
                                   {QStringLiteral("out"), clip.out},
                                   {QStringLiteral("start"), start},
-                                  {QStringLiteral("end"), start + clip.length()}});
+                                  {QStringLiteral("end"), start + clip.length()},
+                                  {QStringLiteral("cropX"), clip.crop.x},
+                                  {QStringLiteral("cropY"), clip.crop.y},
+                                  {QStringLiteral("cropW"), clip.crop.width},
+                                  {QStringLiteral("cropH"), clip.crop.height}});
         start += clip.length();
     }
     return result;
@@ -122,7 +126,8 @@ void Timeline::split(double t) {
         return;
     edit::Clips next = m_clips;
     next[i].out = at;
-    next.insert(i + 1, {clip.source, at, clip.out});
+    // Both halves keep the frame the clip was showing.
+    next.insert(i + 1, {clip.source, at, clip.out, clip.crop});
     apply(next);
 }
 
@@ -138,6 +143,18 @@ void Timeline::setClip(int index, double in, double out) {
     next[index].in = in;
     next[index].out = out;
     apply(next);
+}
+
+void Timeline::setCrop(int index, double x, double y, double width, double height) {
+    if (index < 0 || index >= m_clips.size())
+        return;
+    edit::Clips next = m_clips;
+    next[index].crop = edit::clampCrop(x, y, width, height);
+    apply(next);
+}
+
+void Timeline::resetCrop(int index) {
+    setCrop(index, 0.0, 0.0, 1.0, 1.0);
 }
 
 void Timeline::moveEdge(int index, bool start, double sourceTime) {

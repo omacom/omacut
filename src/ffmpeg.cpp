@@ -355,10 +355,24 @@ QStringList trimArgs(const QList<Segment> &segments, const QString &dst,
                      int width, int height, int scaleHeight) {
     bool audio = false;
     bool mixed = false;
+    const edit::Crop firstCrop = segments.first().crop;
     for (const Segment &segment : segments) {
         audio = audio || segment.audio;
-        mixed = mixed || segment.path != segments.first().path;
+        // One frame size throughout: another video, or another crop, needs
+        // fitting together, and any crop needs the per-input chain for its own
+        // pixels, even alone.
+        mixed = mixed || segment.path != segments.first().path || segment.crop != firstCrop;
     }
+    mixed = mixed || !firstCrop.full();
+
+    // Kept pixels, in the source's own pixels, when the whole frame isn't wanted.
+    const auto cropFilter = [](const Segment &segment) {
+        if (segment.crop.full())
+            return QString();
+        const edit::CropRect rect = edit::cropPixels(segment.crop, segment.width, segment.height);
+        return QString("crop=%1:%2:%3:%4,")
+            .arg(rect.width).arg(rect.height).arg(rect.x).arg(rect.y);
+    };
 
     // Machine-readable progress on stdout (errors stay on stderr), so the UI
     // can show how far along the encode is.
@@ -378,12 +392,13 @@ QStringList trimArgs(const QList<Segment> &segments, const QString &dst,
             continue;
         }
         // Concat needs one frame size and one audio format throughout. Pixels
-        // are squared first, so non-square video keeps its shape; -1 centres
-        // the padding; libx264 needs even sides.
-        graph += QString("[%1:V:0]scale='trunc(iw*sar/2)*2':ih,setsar=1,"
-                         "scale=%2:%3:force_original_aspect_ratio=decrease,"
-                         "pad=%2:%3:-1:-1,setsar=1,format=yuv420p[v%1];")
-                     .arg(i).arg(width / 2 * 2).arg(height / 2 * 2);
+        // are squared first, so non-square video keeps its shape and the
+        // crop's pixel rectangle is the one the frame shows; -1 centres the
+        // padding; libx264 needs even sides.
+        graph += QString("[%1:V:0]scale='trunc(iw*sar/2)*2':ih,setsar=1,%2"
+                         "scale=%3:%4:force_original_aspect_ratio=decrease,"
+                         "pad=%3:%4:-1:-1,setsar=1,format=yuv420p[v%1];")
+                     .arg(i).arg(cropFilter(segment)).arg(width / 2 * 2).arg(height / 2 * 2);
         if (segment.audio)
             graph += QString("[%1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a%1];").arg(i);
         else if (audio)

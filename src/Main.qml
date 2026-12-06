@@ -23,6 +23,20 @@ ApplicationWindow {
     property bool helpVisible: false
     property bool quitConfirmVisible: false
     property bool openConfirmVisible: false
+    // Cropping the clip under the playhead: the preview shows its whole frame
+    // with the kept part framed in the accent.
+    property bool cropMode: false
+    // A crop drag changes no timing, so it needs no resync of the frame on
+    // screen, and mustn't seek the player under the pointer.
+    property bool cropping: false
+    // Leaving crop mode mid-drag ends the gesture there, so the drag stays one
+    // undo step and a later edit isn't folded into it.
+    onCropModeChanged: {
+        if (!cropMode) {
+            cropping = false;
+            timeline.endGesture();
+        }
+    }
     readonly property string statusText: noticeText !== "" ? noticeText : backend.status
     // Right-to-left languages mirror the window; the Translator sets the
     // application's layout direction.
@@ -85,6 +99,23 @@ ApplicationWindow {
             return;
         player.pause();
         backend.exportDialog();
+    }
+    // Cropping is about the frame, not the time, so entering it pauses: the
+    // clip cropped is the one under the playhead.
+    function toggleCrop() {
+        if (win.cropMode) {
+            win.cropMode = false;
+            return;
+        }
+        if (!win.hasVideo || timeline.duration <= 0)
+            return;
+        player.pause();
+        win.cropMode = true;
+    }
+    // The whole frame of the clip under the playhead, uncropped again.
+    function resetCrop() {
+        if (stage.clipIndex >= 0)
+            timeline.resetCrop(stage.clipIndex);
     }
     function ensureAudioOutput() {
         if (audioOutput === null && win.hasVideo)
@@ -158,6 +189,7 @@ ApplicationWindow {
         if (hasVideo) {
             ensureAudioOutput();
         } else {
+            cropMode = false;
             player.wasPlaying = false;
             player.lateEofResumeMs = -1;
             player.stop();
@@ -365,6 +397,14 @@ ApplicationWindow {
     }
 
     Shortcut {
+        sequence: "C"
+        context: Qt.ApplicationShortcut
+        autoRepeat: false
+        enabled: win.editing
+        onActivated: toggleCrop()
+    }
+
+    Shortcut {
         sequence: "F"
         context: Qt.ApplicationShortcut
         autoRepeat: false
@@ -438,6 +478,8 @@ ApplicationWindow {
                 win.openConfirmVisible = false;
             else if (win.helpVisible)
                 win.helpVisible = false;
+            else if (win.cropMode)
+                win.cropMode = false;
         }
     }
 
@@ -634,7 +676,7 @@ ApplicationWindow {
         }
     }
     function resync() {
-        if (!hasVideo || timeline.duration <= 0 || editBar.interacting)
+        if (!hasVideo || timeline.duration <= 0 || editBar.interacting || cropping)
             return;
         var t = Math.min(editBar.playheadSec, timeline.duration);
         var i = timeline.clipAt(t), clip = timeline.clips[i];
@@ -732,6 +774,16 @@ ApplicationWindow {
                     ctx.moveTo(5, 12);
                     ctx.lineTo(19, 12);
                     ctx.stroke();
+                } else if (iconButton.iconName === "crop") {
+                    // Two crossing Ls: the corner brackets of a crop.
+                    ctx.beginPath();
+                    ctx.moveTo(8, 3);
+                    ctx.lineTo(8, 16);
+                    ctx.lineTo(21, 16);
+                    ctx.moveTo(3, 8);
+                    ctx.lineTo(16, 8);
+                    ctx.lineTo(16, 21);
+                    ctx.stroke();
                 } else if (iconButton.iconName === "download") {
                     ctx.beginPath();
                     ctx.moveTo(12, 4);
@@ -766,6 +818,181 @@ ApplicationWindow {
         }
     }
 
+    // The crop of the clip under the playhead, drawn over the whole frame it
+    // is a part of: the margins outside it are dimmed, its corners and edges
+    // drag it, and dragging inside it moves it. Edits go through the timeline,
+    // so a drag is one undo step and lands in the same history as a trim.
+    component CropOverlay: Item {
+        id: cropOverlay
+        // The whole frame, in this item's pixels, and the clip being cropped.
+        property rect frame: Qt.rect(0, 0, 0, 0)
+        property int clipIndex: -1
+        // The kept part of the frame, as fractions of it.
+        property var crop: ({ x: 0, y: 0, width: 1, height: 1 })
+
+        // The kept rectangle, in this item's pixels.
+        readonly property var kept: Qt.rect(frame.x + crop.x * frame.width,
+                                           frame.y + crop.y * frame.height,
+                                           crop.width * frame.width,
+                                           crop.height * frame.height)
+
+        // What a point grabs: the edges it moves, or the whole crop, or
+        // nothing. Handles are caught from either side of their edge.
+        function grabAt(x, y) {
+            const r = kept, near = 18;
+            if (x < r.x - near || x > r.x + r.width + near
+                    || y < r.y - near || y > r.y + r.height + near)
+                return null;
+            const left = Math.abs(x - r.x) <= near;
+            const right = Math.abs(x - r.x - r.width) <= near;
+            const top = Math.abs(y - r.y) <= near;
+            const bottom = Math.abs(y - r.y - r.height) <= near;
+            const inside = !left && !right && !top && !bottom
+                && x > r.x && x < r.x + r.width && y > r.y && y < r.y + r.height;
+            if (!inside && !left && !right && !top && !bottom)
+                return null;
+            return { left: left, right: right, top: top, bottom: bottom, inside: inside };
+        }
+        function cursorFor(grab) {
+            if (!grab)
+                return Qt.ArrowCursor;
+            if (grab.inside)
+                return Qt.DragMoveCursor;
+            if ((grab.left && grab.top) || (grab.right && grab.bottom))
+                return Qt.SizeFDiagCursor;
+            if ((grab.right && grab.top) || (grab.left && grab.bottom))
+                return Qt.SizeBDiagCursor;
+            return grab.top || grab.bottom ? Qt.SizeVerCursor : Qt.SizeHorCursor;
+        }
+
+        // What the press grabbed, and what the crop was then: a drag moves
+        // those edges from where it started, not from each report.
+        property var grab: null
+        property var startCrop: ({ x: 0, y: 0, width: 1, height: 1 })
+        property real pressX: 0
+        property real pressY: 0
+
+        function dragTo(x, y) {
+            if (!grab || clipIndex < 0 || frame.width <= 0 || frame.height <= 0)
+                return;
+            const dx = (x - pressX) / frame.width;
+            const dy = (y - pressY) / frame.height;
+            var next = { x: startCrop.x, y: startCrop.y,
+                         width: startCrop.width, height: startCrop.height };
+            if (grab.inside) {
+                next.x += dx;
+                next.y += dy;
+            } else {
+                if (grab.left) {
+                    next.x += dx;
+                    next.width -= dx;
+                } else if (grab.right) {
+                    next.width += dx;
+                }
+                if (grab.top) {
+                    next.y += dy;
+                    next.height -= dy;
+                } else if (grab.bottom) {
+                    next.height += dy;
+                }
+            }
+            // The timeline keeps it inside the frame, and above the minimum.
+            timeline.setCrop(clipIndex, next.x, next.y, next.width, next.height);
+        }
+        function finish() {
+            if (!grab)
+                return;
+            grab = null;
+            win.cropping = false;
+            timeline.endGesture();
+        }
+
+        // Dimmed margins, so what stays is obvious.
+        Rectangle {
+            x: 0; y: 0
+            width: cropOverlay.width; height: Math.max(0, cropOverlay.kept.y)
+            color: "black"; opacity: 0.6
+        }
+        Rectangle {
+            x: 0; y: cropOverlay.kept.y + cropOverlay.kept.height
+            width: cropOverlay.width
+            height: Math.max(0, cropOverlay.height - cropOverlay.kept.y - cropOverlay.kept.height)
+            color: "black"; opacity: 0.6
+        }
+        Rectangle {
+            x: 0; y: cropOverlay.kept.y
+            width: Math.max(0, cropOverlay.kept.x); height: cropOverlay.kept.height
+            color: "black"; opacity: 0.6
+        }
+        Rectangle {
+            x: cropOverlay.kept.x + cropOverlay.kept.width; y: cropOverlay.kept.y
+            width: Math.max(0, cropOverlay.width - cropOverlay.kept.x - cropOverlay.kept.width)
+            height: cropOverlay.kept.height
+            color: "black"; opacity: 0.6
+        }
+
+        Rectangle {
+            x: cropOverlay.kept.x; y: cropOverlay.kept.y
+            width: cropOverlay.kept.width; height: cropOverlay.kept.height
+            color: "transparent"
+            border.color: win.accent
+            border.width: 2
+        }
+
+        // A grip on each corner and each edge, where handleAt() finds them:
+        // round on the corners, a bar along the edge it moves.
+        Repeater {
+            model: [
+                { across: 0, down: 0 }, { across: 1, down: 0 },
+                { across: 1, down: 1 }, { across: 0, down: 1 },
+                { across: 0, down: 0.5 }, { across: 1, down: 0.5 },
+                { across: 0.5, down: 0 }, { across: 0.5, down: 1 }
+            ]
+            Rectangle {
+                required property var modelData
+                readonly property bool atCorner: modelData.across !== 0.5
+                    && modelData.down !== 0.5
+                // A left or right edge handle stands up; a top or bottom one lies flat.
+                readonly property bool upright: modelData.down === 0.5
+                width: atCorner ? 12 : upright ? 6 : 18
+                height: atCorner ? 12 : upright ? 18 : 6
+                x: cropOverlay.kept.x + modelData.across * cropOverlay.kept.width - width / 2
+                y: cropOverlay.kept.y + modelData.down * cropOverlay.kept.height - height / 2
+                radius: Math.min(width, height) / 2
+                color: win.accent
+                border.color: "#0e0e10"
+                border.width: 1
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            property var hovered: null
+            cursorShape: cropOverlay.cursorFor(cropOverlay.grab ? cropOverlay.grab : hovered)
+            onPositionChanged: mouse => {
+                if (cropOverlay.grab) {
+                    cropOverlay.dragTo(mouse.x, mouse.y);
+                    return;
+                }
+                hovered = cropOverlay.grabAt(mouse.x, mouse.y);
+            }
+            onPressed: mouse => {
+                cropOverlay.grab = cropOverlay.grabAt(mouse.x, mouse.y);
+                if (!cropOverlay.grab)
+                    return;
+                cropOverlay.startCrop = cropOverlay.crop;
+                cropOverlay.pressX = mouse.x;
+                cropOverlay.pressY = mouse.y;
+                win.cropping = true;
+                timeline.beginGesture();
+            }
+            onReleased: cropOverlay.finish()
+            onCanceled: cropOverlay.finish()
+            onExited: hovered = null
+        }
+    }
+
     ColumnLayout {
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
@@ -775,15 +1002,59 @@ ApplicationWindow {
 
         // --- video preview ---
         Rectangle {
+            id: stage
             Layout.fillWidth: true
             Layout.fillHeight: true
             radius: win.hasVideo ? theme.radius : 0
             color: "black"
             clip: true
 
+            // The clip under the playhead: the frame the preview shows, and
+            // the one crop mode crops. Reading the list makes edits retarget it.
+            readonly property int clipIndex: {
+                var count = timeline.clips.length;
+                if (!win.hasVideo || timeline.duration <= 0 || count === 0)
+                    return -1;
+                return Math.min(timeline.clipAt(editBar.playheadSec), count - 1);
+            }
+            readonly property var currentClip: clipIndex >= 0 ? timeline.clips[clipIndex] : null
+            readonly property var video: currentClip !== null && currentClip.source < backend.videos.length
+                ? backend.videos[currentClip.source] : null
+            // The part of that clip's frame kept, as fractions of it.
+            readonly property real cropX: currentClip !== null ? currentClip.cropX : 0
+            readonly property real cropY: currentClip !== null ? currentClip.cropY : 0
+            readonly property real cropWidth: currentClip !== null && currentClip.cropW > 0 ? currentClip.cropW : 1
+            readonly property real cropHeight: currentClip !== null && currentClip.cropH > 0 ? currentClip.cropH : 1
+            readonly property real frameAspect: video !== null && video.width > 0 && video.height > 0
+                ? video.width / video.height : 16 / 9
+            // Outside crop mode the preview shows the cropped frame, fitted and
+            // letterboxed; in it, the whole frame, so the handles reach every edge.
+            readonly property real shownAspect: win.cropMode ? frameAspect
+                : frameAspect * cropWidth / cropHeight
+            readonly property real shownWidth: {
+                if (!(shownAspect > 0) || stage.width <= 0 || stage.height <= 0)
+                    return 0;
+                return Math.min(stage.width, stage.height * shownAspect);
+            }
+            readonly property real shownHeight: shownAspect > 0 ? shownWidth / shownAspect : 0
+            // The whole frame around it: as wide as the crop makes it, and
+            // shifted so the kept part lands where the preview shows it.
+            readonly property real frameWidth: win.cropMode ? shownWidth : shownWidth / cropWidth
+            readonly property real frameHeight: win.cropMode ? shownHeight : shownHeight / cropHeight
+            readonly property real frameX: (stage.width - shownWidth) / 2
+                - (win.cropMode ? 0 : cropX * frameWidth)
+            readonly property real frameY: (stage.height - shownHeight) / 2
+                - (win.cropMode ? 0 : cropY * frameHeight)
+
             VideoOutput {
                 id: videoOut
-                anchors.fill: parent
+                objectName: "videoOutput"
+                // The player fits a frame of the sink's shape inside this
+                // geometry, so the geometry takes the whole frame's shape.
+                x: stage.frameX
+                y: stage.frameY
+                width: stage.frameWidth
+                height: stage.frameHeight
             }
             Connections {
                 target: videoOut.videoSink
@@ -800,6 +1071,61 @@ ApplicationWindow {
                 enabled: !win.hasVideo
                 cursorShape: Qt.PointingHandCursor
                 onClicked: openVideo()
+            }
+
+            // What the crop keeps, over the frame it's part of.
+            CropOverlay {
+                objectName: "cropOverlay"
+                anchors.fill: parent
+                visible: win.cropMode && stage.currentClip !== null
+                frame: Qt.rect(stage.frameX, stage.frameY, stage.frameWidth, stage.frameHeight)
+                clipIndex: stage.clipIndex
+                crop: ({ x: stage.cropX, y: stage.cropY, width: stage.cropWidth, height: stage.cropHeight })
+            }
+
+            // Crop mode's own controls, over it: what it is, and the way out.
+            Rectangle {
+                anchors.top: parent.top
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.topMargin: 12
+                visible: win.cropMode
+                width: cropBar.width + 28
+                height: cropBar.height + 16
+                radius: theme.radius
+                color: "#e61c1c1e"
+                border.color: "#3a3a3e"
+                border.width: 1
+
+                Row {
+                    id: cropBar
+                    anchors.centerIn: parent
+                    spacing: 10
+
+                    Label {
+                        text: qsTr("Crop")
+                        color: "white"
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                    }
+                    Button {
+                        objectName: "cropReset"
+                        text: qsTr("Reset")
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        enabled: stage.cropX > 0 || stage.cropY > 0
+                            || stage.cropWidth < 1 || stage.cropHeight < 1
+                        Material.roundedScale: theme.radius
+                        onClicked: win.resetCrop()
+                    }
+                    Button {
+                        objectName: "cropDone"
+                        text: qsTr("Done")
+                        highlighted: true
+                        focusPolicy: Qt.NoFocus
+                        Material.roundedScale: theme.radius
+                        onClicked: win.cropMode = false
+                    }
+                }
             }
 
             Button {
@@ -885,6 +1211,18 @@ ApplicationWindow {
                 tipText: qsTr("Add a video")
                 enabled: timeline.duration > 0 && !backend.busy
                 onClicked: addVideo()
+            }
+
+            IconButton {
+                Layout.preferredWidth: 44
+                Layout.preferredHeight: 44
+                iconName: "crop"
+                tipText: qsTr("Crop")
+                // Lit while crop mode is on, so the button says where you are.
+                buttonColor: win.cropMode ? win.accent : "#2c2c2f"
+                iconColor: win.cropMode ? win.accentForeground : "white"
+                enabled: timeline.duration > 0 && !backend.busy
+                onClicked: win.toggleCrop()
             }
 
             IconButton {
@@ -1038,6 +1376,7 @@ ApplicationWindow {
                         { keys: "[ / ]", action: qsTr("Previous / next clip edge") },
                         { keys: "S", action: qsTr("Split the clip at the playhead") },
                         { keys: "X", action: qsTr("Remove the clip") },
+                        { keys: "C", action: qsTr("Crop the clip (Esc to finish)") },
                         { keys: "Alt [ / ]", action: qsTr("Move the clip earlier / later") },
                         { keys: "Ctrl Space", action: qsTr("Clip start to playhead") },
                         { keys: "Ctrl Shift Space", action: qsTr("Clip end to playhead") },
@@ -1118,6 +1457,7 @@ ApplicationWindow {
         }
         function onInfoChanged() {
             win.noticeText = "";
+            win.cropMode = false;
             noticeTimer.stop();
             // Drop any prime or load still pending for the last video.
             primeFallback.stop();

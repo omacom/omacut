@@ -11,7 +11,8 @@
 // stand-in, so both edit the same way.
 class Timeline : public QObject {
     Q_OBJECT
-    // Each clip as {source, in, out, start, end}, start and end along the sequence.
+    // Each clip as {source, in, out, start, end}, start and end along the sequence,
+    // plus the crop it keeps as {cropX, cropY, cropW, cropH}, fractions of its frame.
     Q_PROPERTY(QVariantList clips READ clipList NOTIFY changed)
     Q_PROPERTY(double duration READ duration NOTIFY changed)
     // Each video's length, by source index.
@@ -58,6 +59,12 @@ public:
     Q_INVOKABLE void split(double t);
     // Clamps into the clip's source, keeping at least a minimum clip.
     Q_INVOKABLE void setClip(int index, double in, double out);
+    // Crops clip index to a rectangle of its frame, as fractions of it, kept
+    // inside the frame and at least a minimum crop wide. A drag reports while
+    // it runs, between beginGesture() and endGesture(), so it undoes in one step.
+    Q_INVOKABLE void setCrop(int index, double x, double y, double width, double height);
+    // The whole frame again.
+    Q_INVOKABLE void resetCrop(int index);
     // Moves one edge of a clip to a source time, stopping a minimum clip short
     // of the other edge, and at the neighbour that picks up later in the same
     // video: a handle can't drag over footage the next piece already uses.

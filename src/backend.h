@@ -19,7 +19,7 @@ class Backend : public QObject {
     Q_OBJECT
     // The first video, which names the project. The first clip's video sets the export's frame.
     Q_PROPERTY(QUrl source READ source NOTIFY infoChanged)
-    // Each video a clip can come from, by source index: {url, thumbKey}.
+    // Each video a clip can come from, by source index: {url, thumbKey, width, height}.
     Q_PROPERTY(QVariantList videos READ videoList NOTIFY videosChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool probing READ probing NOTIFY busyChanged)
@@ -134,6 +134,9 @@ private:
                       const QString &partPath = QString());
     // Whether path is the file behind one of the loaded videos.
     bool isVideoPath(const QString &path) const;
+    // The frame an export writes: the first clip whose video is still there,
+    // cropped as that clip is. Every other clip is fitted into it.
+    edit::CropRect exportFrame(const edit::Clips &clips) const;
 
     ThumbProvider *m_provider;
     FilePicker *m_filePicker;

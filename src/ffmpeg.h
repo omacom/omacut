@@ -6,6 +6,8 @@
 
 #include <functional>
 
+#include "edit.h"
+
 
 // Thin wrappers around the ffmpeg/ffprobe command-line tools.
 namespace ffmpeg {
@@ -62,12 +64,24 @@ struct Segment {
     double start = 0.0;
     double end = 0.0;
     bool audio = false;
+    // What of the frame to keep, and that frame's size as displayed: the crop
+    // is turned into pixels in it.
+    edit::Crop crop;
+    int width = 0;
+    int height = 0;
+
+    Segment() = default;
+    Segment(const QString &path, double start, double end, bool audio,
+            edit::Crop crop = {}, int width = 0, int height = 0)
+        : path(path), start(start), end(end), audio(audio), crop(crop),
+          width(width), height(height) {}
 };
 
 // Build the ffmpeg argument list that writes the segments, back to back, to
 // dst. Cuts are frame-accurate and re-encoded with libx264/aac. Segments from
-// different videos are fitted into width x height, letterboxed, with silence
-// for any without audio. A non-zero scaleHeight downscales so the shorter
+// different videos, or cropping differently, are fitted into width x height,
+// letterboxed, with silence for any without audio; each is cropped to its
+// segment's rectangle first. A non-zero scaleHeight downscales so the shorter
 // side becomes scaleHeight (1080p of a portrait video is 1080 wide), always
 // preserving the aspect ratio.
 QStringList trimArgs(const QList<Segment> &segments, const QString &dst,
