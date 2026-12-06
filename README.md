@@ -16,6 +16,7 @@ The timeline shows your clips in the order they play, each framed with a handle 
 - **Hold a clip, then drag it** to move it before or after the others.
 - **Hover a clip** and click its **×** to remove it.
 - **Click +** to add another video after the clip under the playhead.
+- **Press C** to crop the clip under the playhead: drag a corner or edge in, or drag inside the crop to move it. **Reset** gives the clip its whole frame back, and **Done** (or C again, or Esc) leaves crop mode, where the preview shows the crop and the export carries only it. A crop belongs to its clip, so a split leaves both halves cropped alike.
 
 Handles catch on neighbouring clip edges and the playhead.
 
@@ -30,6 +31,7 @@ Confirmations are answered from the keyboard: the arrows and Tab move between th
 - *Alt+Left/Right*: Pause and move the playhead by one video frame. Hold to move it by 0.2 seconds at a time.
 - *[ / ]*: Jump to the previous / next clip edge.
 - *S*: Split the clip at the playhead.
+- *C*: Crop the clip under the playhead (Esc leaves crop mode, Reset restores the whole frame).
 - *X, Delete*: Remove the clip under the playhead.
 - *Alt+[ / Alt+]*: Move the clip under the playhead earlier / later.
 - *Ctrl+Space*: Move the start of the clip under the playhead to the playhead.
@@ -52,7 +54,7 @@ Install via the Omarchy Package Repository via the `omacut` package. It's instal
 - `xdg-desktop-portal` and a portal backend for the file picker
 - `ffmpeg` and `ffprobe` on your PATH (used at runtime)
 
-Exports are always written as MP4 files, regardless of the input video's container. The export dialog offers Original/1080p/720p quality — never upscaling, and always preserving the aspect ratio. When clips come from different videos, the export takes the frame size of the first clip's video; clips of another shape are letterboxed into it, and videos without sound get silence.
+Exports are always written as MP4 files, regardless of the input video's container. The export dialog offers Original/1080p/720p quality — never upscaling, and always preserving the aspect ratio. When clips come from different videos, the export takes the frame size of the first clip's video; clips of another shape are letterboxed into it, and videos without sound get silence. A cropped clip exports just the part it keeps, and a crop on the first clip sets that frame size, so a cropped export carries no bars around the crop.
 
 ## Build
 

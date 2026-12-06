@@ -139,7 +139,9 @@ QVariantList Backend::videoList() const {
     QVariantList result;
     for (const Video &video : m_videos)
         result.append(QVariantMap{{QStringLiteral("url"), video.url},
-                                  {QStringLiteral("thumbKey"), video.thumbKey}});
+                                  {QStringLiteral("thumbKey"), video.thumbKey},
+                                  {QStringLiteral("width"), video.info.width},
+                                  {QStringLiteral("height"), video.info.height}});
     return result;
 }
 
@@ -315,7 +317,7 @@ void Backend::exportDialog() {
         return;
 
     m_exportDialogClips = m_timeline.clips();
-    const ffmpeg::VideoInfo &frame = m_videos.value(m_exportDialogClips.value(0).source).info;
+    const edit::CropRect frame = exportFrame(m_exportDialogClips);
     m_filePicker->exportVideo(suggestedExportUrl(), exportHeights(frame.width, frame.height));
 }
 
@@ -489,21 +491,31 @@ QUrl Backend::suggestedExportUrl() const {
     return QUrl::fromLocalFile(target);
 }
 
+edit::CropRect Backend::exportFrame(const edit::Clips &clips) const {
+    for (const edit::Clip &clip : edit::merged(clips)) {
+        if (clip.source < 0 || clip.source >= m_videos.size() || clip.out <= clip.in)
+            continue;
+        const ffmpeg::VideoInfo &info = m_videos.at(clip.source).info;
+        return edit::cropPixels(clip.crop, info.width, info.height);
+    }
+    return {};
+}
+
 void Backend::exportClips(const QUrl &dst, const edit::Clips &clips, int scaleHeight) {
     if (m_videos.isEmpty() || busy())
         return;
 
+    // Cropping the first clip shrinks the frame the rest are fitted into,
+    // rather than letterboxing the crop inside the whole frame.
+    const edit::CropRect frame = exportFrame(clips);
     QList<ffmpeg::Segment> segments;
-    // The first clip that still has its video sets the frame.
-    int frameSource = -1;
     double clipLen = 0.0;
     for (const edit::Clip &clip : edit::merged(clips)) {
         if (clip.source < 0 || clip.source >= m_videos.size() || clip.out <= clip.in)
             continue;
-        if (frameSource < 0)
-            frameSource = clip.source;
         const ffmpeg::VideoInfo &info = m_videos[clip.source].info;
-        segments.append({info.path, clip.in, clip.out, info.audio});
+        segments.append({info.path, clip.in, clip.out, info.audio,
+                         clip.crop, info.width, info.height});
         clipLen += clip.length();
     }
     if (segments.isEmpty() || clipLen <= 0.0) {
@@ -539,7 +551,6 @@ void Backend::exportClips(const QUrl &dst, const edit::Clips &clips, int scaleHe
     // success, so failed/cancelled exports preserve any existing file.
     const QString tmpPath = outPath + QStringLiteral(".omacut-part.mp4");
     QFile::remove(tmpPath);
-    const ffmpeg::VideoInfo &frame = m_videos[frameSource].info;
     const QStringList args = ffmpeg::trimArgs(segments, tmpPath, frame.width, frame.height, scaleHeight);
 
     auto *proc = new QProcess(this);
