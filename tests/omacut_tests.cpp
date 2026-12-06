@@ -4420,6 +4420,14 @@ int main(int argc, char *argv[]) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
         qputenv("QT_QUICK_BACKEND", "software");
     }
+    // A desktop platform theme can talk to the XDG portal as it starts:
+    // Omarchy's reads the appearance from it and checks the file chooser's
+    // version. On the private bus portalPickerReplacesAnUnansweredRequest
+    // brings up that query finds nothing, and Qt remembers the interface as
+    // missing for the connection, so the fake portal registered a moment later
+    // is never reached. The tests drive no desktop theme, and Qt's own default
+    // one leaves the portal alone, so none is loaded here.
+    qunsetenv("QT_QPA_PLATFORMTHEME");
     QGuiApplication app(argc, argv);
     QTEST_SET_MAIN_SOURCE_PATH
     BackendTests tests;
