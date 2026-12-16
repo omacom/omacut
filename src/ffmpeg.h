@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QImage>
 #include <QString>
 #include <QStringList>
@@ -12,6 +13,8 @@ namespace ffmpeg {
 
 struct VideoInfo {
     QString path;
+    QString codec;
+    int videoStreamIndex = -1;
     double duration = 0.0;  // seconds
     // Where the timestamps start. Packet times include it; seeks and the
     // player's positions count from it as 0.
@@ -26,6 +29,20 @@ struct VideoInfo {
 
 // Probe a file for a usable video stream and duration (runs ffprobe).
 VideoInfo probe(const QString &path);
+
+// Default QT_FFMPEG_DECODING_HW_DEVICE_TYPES value when the user hasn't set one.
+// Sticks to VA-API/CUDA (avoiding Vulkan where GPUs without decode queues leave
+// AV1 blank) and skips VA-API on NVIDIA (where nvidia-vaapi-driver's
+// vaSyncSurface can freeze the render thread).
+QByteArray defaultDecodingHwDeviceTypes();
+
+// Whether ffmpeg's hardware-only AV1 decoder can decode a frame of `path` using
+// `hwaccel` (e.g. "vaapi" or "cuda"). Returns true (fail-open) if ffmpeg is
+// missing, cannot be started, is stopped, or times out.
+bool supportsHardwareAv1(const QString &path, int streamIndex = -1,
+                         const QString &hwaccel = QStringLiteral("vaapi"),
+                         int timeoutMs = 3000,
+                         const std::function<bool()> &stopRequested = nullptr);
 
 // Sorted presentation timestamps, relative to the video start. Empty on failure.
 QList<double> frameTimes(const QString &path, double start);

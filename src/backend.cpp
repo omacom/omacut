@@ -83,6 +83,7 @@ Backend::Backend(ThumbProvider *provider, FilePicker *filePicker, QObject *paren
 }
 
 Backend::~Backend() {
+    m_cancel->store(true);
     // Stop any running export or frame-save children before removing m_framePart,
     // so ffmpeg can neither recreate it nor log destruction warnings.
     for (QProcess *proc : findChildren<QProcess *>(Qt::FindDirectChildrenOnly)) {
@@ -167,17 +168,31 @@ void Backend::startNextProbe() {
     // so it runs on a worker thread; only applying the result needs the UI
     // thread. The guard is only read back on the UI thread, and drops the
     // result if this backend is already gone by then.
+    const bool checkHwDecode = m_videos.isEmpty() && !m_hwDecodeConfigured
+        && !qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES");
+    const QByteArray defaultHw = checkHwDecode ? ffmpeg::defaultDecodingHwDeviceTypes() : QByteArray();
     const QPointer<Backend> guard(this);
-    QThreadPool::globalInstance()->start([guard, pending] {
+    const auto cancel = m_cancel;
+    QThreadPool::globalInstance()->start([guard, pending, checkHwDecode, defaultHw, cancel] {
         const ffmpeg::VideoInfo info = ffmpeg::probe(pending.path);
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [guard, pending, info] {
-            if (guard)
-                guard->applyProbe(pending, info);
-        }, Qt::QueuedConnection);
+        bool disableHwDecode = false;
+        if (checkHwDecode && info.ok && info.codec == QLatin1String("av1")) {
+            const QString hwaccel = QString::fromLatin1(defaultHw.split(',').first());
+            if (!hwaccel.isEmpty()
+                && !ffmpeg::supportsHardwareAv1(pending.path, info.videoStreamIndex, hwaccel,
+                                                3000, [cancel] { return cancel->load(); }))
+                disableHwDecode = true;
+        }
+        QMetaObject::invokeMethod(QCoreApplication::instance(),
+            [guard, pending, info, defaultHw, disableHwDecode] {
+                if (guard)
+                    guard->applyProbe(pending, info, defaultHw, disableHwDecode);
+            }, Qt::QueuedConnection);
     });
 }
 
-void Backend::applyProbe(const PendingVideo &pending, const ffmpeg::VideoInfo &info) {
+void Backend::applyProbe(const PendingVideo &pending, const ffmpeg::VideoInfo &info,
+                         const QByteArray &defaultHw, bool disableHwDecode) {
     if (!info.ok) {
         // An export that rewrote its own source reports done either way;
         // the reopen failing is the part the user needs explained.
@@ -190,6 +205,24 @@ void Backend::applyProbe(const PendingVideo &pending, const ffmpeg::VideoInfo &i
         if (pending.batch)
             ++m_batchSkipped;
     } else {
+        if (!m_hwDecodeConfigured && m_videos.isEmpty()) {
+            m_hwDecodeConfigured = true;
+            // Qt Multimedia 6.12 caches QT_FFMPEG_DECODING_HW_DEVICE_TYPES once
+            // per process when the first VideoOutput/MediaPlayer initializes.
+            // Configure it here on the UI thread before infoChanged() creates
+            // the player, preserving explicit user overrides. Because Qt's
+            // cache is process-wide, a session started on H.264/HEVC keeps
+            // hardware decoding (and later AV1 clips in the same session still
+            // hit Qt's cache), while a session started on unsupported AV1 stays
+            // in software.
+            if (!qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES")) {
+                if (disableHwDecode)
+                    qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", "");
+                else
+                    qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES",
+                            defaultHw.isEmpty() ? ffmpeg::defaultDecodingHwDeviceTypes() : defaultHw);
+            }
+        }
         Video video;
         video.info = info;
         video.url = pending.url;

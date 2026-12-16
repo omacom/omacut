@@ -1,11 +1,14 @@
 #pragma once
 
+#include <QByteArray>
 #include <QObject>
 #include <QString>
 #include <QUrl>
 #include <QVariantList>
 
+#include <atomic>
 #include <functional>
+#include <memory>
 
 #include "ffmpeg.h"
 #include "timeline.h"
@@ -126,7 +129,8 @@ private:
     void enqueueVideo(const PendingVideo &pending);
     void startNextProbe();
     // Applies a finished probe on the UI thread, then starts the next one.
-    void applyProbe(const PendingVideo &pending, const ffmpeg::VideoInfo &info);
+    void applyProbe(const PendingVideo &pending, const ffmpeg::VideoInfo &info,
+                    const QByteArray &defaultHw, bool disableHwDecode);
     // One step of saving a frame: runs program, then done with its output.
     // A failure ends the save, removing partPath if given.
     void runSaveFrameStep(const QString &program, const QStringList &args,
@@ -146,6 +150,8 @@ private:
     edit::Clips m_exportDialogClips;
     bool m_busy = false;
     bool m_probing = false;
+    bool m_hwDecodeConfigured = false;
+    std::shared_ptr<std::atomic_bool> m_cancel = std::make_shared<std::atomic_bool>(false);
     QList<PendingVideo> m_probeQueue;
     int m_nextBatch = 0;
     int m_batchAdded = 0;
