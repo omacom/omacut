@@ -1015,8 +1015,8 @@ ApplicationWindow {
             anchors.centerIn: parent
             width: helpColumn.width + 56
             height: helpColumn.height + 48
-            // Shrunk to fit when a large Omarchy text size makes it taller than the window.
-            scale: Math.min(1, (parent.height - 32) / height)
+            // Shrunk to fit when a large Omarchy text size makes it bigger than the window.
+            scale: Math.min(1, (parent.width - 32) / width, (parent.height - 32) / height)
 
             Column {
                 id: helpColumn
@@ -1056,7 +1056,7 @@ ApplicationWindow {
                     delegate: Row {
                         spacing: 18
                         Label {
-                            width: 110
+                            width: Math.round(110 * theme.textScale)
                             horizontalAlignment: Text.AlignRight
                             text: modelData.keys
                             color: win.accent
