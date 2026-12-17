@@ -18,7 +18,6 @@ ApplicationWindow {
     readonly property color accent: theme.accent
     readonly property color accentForeground: theme.accentForeground
     readonly property bool audioOutputReady: audioOutput !== null
-    readonly property bool mediaReady: player !== null && videoOut !== null
     property var audioOutput: null
     property var videoOut: null
     property var player: null
@@ -62,8 +61,7 @@ ApplicationWindow {
         if (backend.busy)
             return;
         if (unexported) {
-            if (player)
-                player.pause();
+            pausePlayer();
             openConfirmVisible = true;
             return;
         }
@@ -72,8 +70,7 @@ ApplicationWindow {
     function addVideo() {
         if (backend.busy)
             return;
-        if (player)
-            player.pause();
+        pausePlayer();
         backend.addVideoDialog(editBar.playheadSec);
     }
     // Dropped videos open into an empty window, and otherwise join the edit
@@ -88,8 +85,7 @@ ApplicationWindow {
     function exportVideo() {
         if (!win.hasVideo || timeline.duration <= 0 || backend.busy)
             return;
-        if (player)
-            player.pause();
+        pausePlayer();
         backend.exportDialog();
     }
     // Qt Multimedia caches QT_FFMPEG_DECODING_HW_DEVICE_TYPES once per process
@@ -102,6 +98,10 @@ ApplicationWindow {
             videoOut = videoOutputComponent.createObject(videoHost);
         if (player === null)
             player = playerComponent.createObject(win);
+    }
+    function pausePlayer() {
+        if (player)
+            player.pause();
     }
     function ensureAudioOutput() {
         if (audioOutput === null && win.hasVideo)
@@ -120,7 +120,6 @@ ApplicationWindow {
     function togglePlay() {
         if (!win.hasVideo || timeline.duration <= 0)
             return;
-        ensureMedia();
         ensureAudioOutput();
         if (playing()) {
             player.pause();
@@ -135,7 +134,6 @@ ApplicationWindow {
     function seekTo(seconds) {
         if (!win.hasVideo || timeline.duration <= 0)
             return;
-        ensureMedia();
         var t = Math.max(0, Math.min(seconds, timeline.duration));
         var i = timeline.clipAt(t), clip = timeline.clips[i];
         editBar.playheadSec = t;
@@ -301,8 +299,7 @@ ApplicationWindow {
         context: Qt.ApplicationShortcut
         enabled: win.editing
         onActivated: {
-            if (player)
-                player.pause();
+            pausePlayer();
             seekTo(timeline.edgeFrom(editBar.playheadSec, -1));
         }
     }
@@ -312,8 +309,7 @@ ApplicationWindow {
         context: Qt.ApplicationShortcut
         enabled: win.editing
         onActivated: {
-            if (player)
-                player.pause();
+            pausePlayer();
             seekTo(timeline.edgeFrom(editBar.playheadSec, 1));
         }
     }
@@ -909,14 +905,12 @@ ApplicationWindow {
                 accent: win.accent
                 accentForeground: win.accentForeground
                 onScrub: (seconds) => {
-                    if (player)
-                        player.pause();
+                    win.pausePlayer();
                     seekTo(seconds);
                 }
                 onScrubClip: (index, sourceTime) => {
                     if (!win.hasVideo)
                         return;
-                    ensureMedia();
                     player.pause();
                     player.show(index, sourceTime, false);
                 }

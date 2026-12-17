@@ -219,8 +219,7 @@ void Backend::applyProbe(const PendingVideo &pending, const ffmpeg::VideoInfo &i
                 if (disableHwDecode)
                     qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", "");
                 else
-                    qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES",
-                            defaultHw.isEmpty() ? ffmpeg::defaultDecodingHwDeviceTypes() : defaultHw);
+                    qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", defaultHw);
             }
         }
         Video video;
