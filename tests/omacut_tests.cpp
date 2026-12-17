@@ -10,6 +10,8 @@
 #include <QDropEvent>
 #include <QMimeData>
 #include <QMediaPlayer>
+#include <QVideoFrame>
+#include <QVideoSink>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
@@ -29,6 +31,8 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 
+#include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <memory>
 
@@ -335,6 +339,10 @@ private slots:
     void probeReadsStreamedWebmAndSkipsCoverArt();
     void probeFallsBackPastNaDuration();
     void probeRunsOffTheUiThread();
+    void probeReportsCodecAndHardwareAv1Support();
+    void av1HardwareFallbackDecisionPath();
+    void qmlDefersMediaCreationAndDecodesAv1InSoftware();
+    void av1SoftwareFallbackSubprocess();
     void thumbProviderServesAndCachesFrames();
     void thumbProviderStopsBlockedJobs();
     void thumbProviderCancelsRunningJobs();
@@ -446,6 +454,8 @@ void BackendTests::initTestCase() {
     QQuickStyle::setStyle(QStringLiteral("Material"));
 
     QVERIFY2(m_dir.isValid(), "temporary directory is valid");
+    if (qEnvironmentVariableIsSet("OMACUT_TEST_AV1_CHILD"))
+        return;
     m_videoPath = m_dir.filePath(QStringLiteral("clip.mp4"));
 
     QVERIFY2(!QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty(), "ffmpeg is available");
@@ -484,16 +494,21 @@ QString BackendTests::formatName(const QString &path) const {
     return QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
 }
 
+static bool writeExecutable(const QString &path, const QByteArray &contents) {
+    QFile script(path);
+    if (!script.open(QIODevice::WriteOnly | QIODevice::Truncate)
+        || script.write(contents) != contents.size())
+        return false;
+    script.close();
+    return script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                 | QFileDevice::ExeOwner);
+}
+
 // Drop an "ffmpeg" into dirPath that always fails to start (its shebang points
 // nowhere), for tests that prepend dirPath to PATH.
 bool BackendTests::installBrokenFfmpeg(const QString &dirPath) {
-    QFile fake(QDir(dirPath).filePath(QStringLiteral("ffmpeg")));
-    if (!fake.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        return false;
-    fake.write("#!/definitely/missing/omacut-ffmpeg\n");
-    fake.close();
-    return fake.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner
-                               | QFileDevice::ExeOwner);
+    return writeExecutable(QDir(dirPath).filePath(QStringLiteral("ffmpeg")),
+                           "#!/definitely/missing/omacut-ffmpeg\n");
 }
 
 void BackendTests::openDialogDelegatesToFilePicker() {
@@ -749,6 +764,302 @@ void BackendTests::probeRunsOffTheUiThread() {
     QTRY_COMPARE_WITH_TIMEOUT(errorSpy.count(), 1, 10000);
     waitForProbe(backend);
     QVERIFY(backend.source().isEmpty());
+}
+
+void BackendTests::probeReportsCodecAndHardwareAv1Support() {
+    const ffmpeg::VideoInfo h264 = ffmpeg::probe(m_videoPath);
+    QVERIFY2(h264.ok, qPrintable(h264.error));
+    QCOMPARE(h264.codec, QStringLiteral("h264"));
+    QVERIFY(h264.videoStreamIndex >= 0);
+
+    QTemporaryDir bin, media;
+    QVERIFY(bin.isValid() && media.isValid());
+    const QString fakeFfmpeg = bin.filePath(QStringLiteral("ffmpeg"));
+    const QString argsLog = bin.filePath(QStringLiteral("args.txt"));
+    const QString clip = media.filePath(QStringLiteral("sample.webm"));
+    {
+        QFile f(clip);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("dummy");
+    }
+
+    EnvVarGuard pathGuard("PATH");
+    EnvVarGuard logGuard("OMACUT_TEST_ARGS_LOG");
+    qputenv("PATH", QFile::encodeName(bin.path()));
+    qputenv("OMACUT_TEST_ARGS_LOG", QFile::encodeName(argsLog));
+
+    // Succeeding hardware decode logs the expected arguments and returns true.
+    QVERIFY(writeExecutable(fakeFfmpeg, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$OMACUT_TEST_ARGS_LOG\"\nexit 0\n"));
+    QVERIFY(ffmpeg::supportsHardwareAv1(clip, 2, QStringLiteral("vaapi")));
+    {
+        QFile log(argsLog);
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QStringList args = QString::fromUtf8(log.readAll()).split('\n', Qt::SkipEmptyParts);
+        QVERIFY(args.contains(QStringLiteral("-nostdin")));
+        QVERIFY(args.contains(QStringLiteral("-xerror")));
+        QVERIFY(args.contains(QStringLiteral("-hwaccel")));
+        QVERIFY(args.contains(QStringLiteral("vaapi")));
+        QVERIFY(args.contains(QStringLiteral("-c:v")));
+        QVERIFY(args.contains(QStringLiteral("av1")));
+        QVERIFY(args.contains(QStringLiteral("file:") + clip));
+        QVERIFY(args.contains(QStringLiteral("0:2")));
+    }
+
+    // Failing hardware decode reports unsupported.
+    QVERIFY(writeExecutable(fakeFfmpeg, "#!/bin/sh\nexit 218\n"));
+    QVERIFY(!ffmpeg::supportsHardwareAv1(clip, 0, QStringLiteral("vaapi")));
+
+    // Stop request fails open without invoking ffmpeg.
+    QFile::remove(argsLog);
+    QVERIFY(writeExecutable(fakeFfmpeg, "#!/bin/sh\nprintf 'ran\\n' > \"$OMACUT_TEST_ARGS_LOG\"\nexit 218\n"));
+    QVERIFY(ffmpeg::supportsHardwareAv1(clip, 0, QStringLiteral("vaapi"), 3000, [] { return true; }));
+    QVERIFY(!QFileInfo::exists(argsLog));
+
+    // Both stop and timeout must return promptly and reap a running decoder.
+    QVERIFY(writeExecutable(fakeFfmpeg,
+        "#!/bin/sh\nprintf '%s\\n' \"$$\" > \"$OMACUT_TEST_ARGS_LOG\"\nexec /bin/sleep 5\n"));
+    for (bool cancel : {true, false}) {
+        QFile::remove(argsLog);
+        const auto decoderPid = [&] {
+            QFile log(argsLog);
+            return log.open(QIODevice::ReadOnly) ? log.readAll().trimmed().toInt() : 0;
+        };
+        int cancelledPid = 0;
+        const auto stop = [&] {
+            if (cancel)
+                cancelledPid = decoderPid();
+            return cancelledPid > 0;
+        };
+        QElapsedTimer elapsed;
+        elapsed.start();
+        QVERIFY(ffmpeg::supportsHardwareAv1(clip, 0, QStringLiteral("vaapi"), cancel ? 3000 : 750, stop));
+        const int pid = decoderPid();
+        QVERIFY(pid > 0);
+        if (cancel)
+            QCOMPARE(cancelledPid, pid);
+        QVERIFY2(elapsed.elapsed() < 2000, cancel ? "Decoder cancellation stalled" : "Decoder timeout stalled");
+        const int signalResult = ::kill(pid, 0);
+        const int signalError = errno;
+        QCOMPARE(signalResult, -1);
+        QCOMPARE(signalError, ESRCH);
+    }
+
+    // Missing ffmpeg fails open so hardware decode isn't disabled blindly.
+    QFile::remove(fakeFfmpeg);
+    QVERIFY(ffmpeg::supportsHardwareAv1(clip, 0, QStringLiteral("vaapi")));
+}
+
+void BackendTests::av1HardwareFallbackDecisionPath() {
+    QTemporaryDir bin, media;
+    QVERIFY(bin.isValid() && media.isValid());
+    const QString fakeFfprobe = bin.filePath(QStringLiteral("ffprobe"));
+    const QString fakeFfmpeg = bin.filePath(QStringLiteral("ffmpeg"));
+    const QString hwProbeFlag = bin.filePath(QStringLiteral("hw-probed"));
+    const QString clip = media.filePath(QStringLiteral("sample.webm"));
+    {
+        QFile f(clip);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("dummy");
+    }
+
+    auto setProbeCodec = [&](const QByteArray &codec) {
+        return writeExecutable(fakeFfprobe,
+            "#!/bin/sh\n"
+            "printf '%s' '{\"streams\":[{\"index\":0,\"codec_type\":\"video\","
+            "\"codec_name\":\"" + codec + "\",\"width\":160,\"height\":120,\"duration\":\"1.0\"}],"
+            "\"format\":{\"duration\":\"1.0\"}}'\n");
+    };
+    auto setHwAv1Exit = [&](int code) {
+        return writeExecutable(fakeFfmpeg,
+            QStringLiteral("#!/bin/sh\n: > \"%1\"\nexit %2\n").arg(hwProbeFlag).arg(code).toUtf8());
+    };
+
+    EnvVarGuard pathGuard("PATH");
+    EnvVarGuard hwGuard("QT_FFMPEG_DECODING_HW_DEVICE_TYPES");
+    qputenv("PATH", QFile::encodeName(bin.path()));
+
+    // H.264 keeps the default hardware decoding backends without running the AV1 probe.
+    QVERIFY(setProbeCodec("h264"));
+    QVERIFY(setHwAv1Exit(218));
+    QFile::remove(hwProbeFlag);
+    qunsetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES");
+    {
+        ThumbProvider provider;
+        Backend backend(&provider, new FakeFilePicker);
+        QVERIFY(backend.load(QUrl::fromLocalFile(clip)));
+        waitForProbe(backend);
+        QVERIFY(qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"));
+        QCOMPARE(qgetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"), ffmpeg::defaultDecodingHwDeviceTypes());
+        QVERIFY(!QFileInfo::exists(hwProbeFlag));
+    }
+
+    // Unsupported AV1 disables hardware decoding so Qt falls back to libdav1d.
+    QVERIFY(setProbeCodec("av1"));
+    QVERIFY(setHwAv1Exit(218));
+    QFile::remove(hwProbeFlag);
+    qunsetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES");
+    {
+        ThumbProvider provider;
+        Backend backend(&provider, new FakeFilePicker);
+        QVERIFY(backend.load(QUrl::fromLocalFile(clip)));
+        waitForProbe(backend);
+        QVERIFY(qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"));
+        QCOMPARE(qgetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"), QByteArray());
+        QVERIFY(QFileInfo::exists(hwProbeFlag));
+    }
+
+    // Supported AV1 keeps the default hardware decoding backends.
+    QVERIFY(setHwAv1Exit(0));
+    QFile::remove(hwProbeFlag);
+    qunsetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES");
+    {
+        ThumbProvider provider;
+        Backend backend(&provider, new FakeFilePicker);
+        QVERIFY(backend.load(QUrl::fromLocalFile(clip)));
+        waitForProbe(backend);
+        QCOMPARE(qgetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"), ffmpeg::defaultDecodingHwDeviceTypes());
+        QVERIFY(QFileInfo::exists(hwProbeFlag));
+    }
+
+    // Explicit user overrides (non-empty or empty) are left untouched without probing.
+    QVERIFY(setHwAv1Exit(218));
+    for (const QByteArray &overrideVal : {QByteArrayLiteral("vaapi"), QByteArrayLiteral("")}) {
+        QFile::remove(hwProbeFlag);
+        qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", overrideVal);
+        ThumbProvider provider;
+        Backend backend(&provider, new FakeFilePicker);
+        QVERIFY(backend.load(QUrl::fromLocalFile(clip)));
+        waitForProbe(backend);
+        QVERIFY(qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"));
+        QCOMPARE(qgetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"), overrideVal);
+        QVERIFY(!QFileInfo::exists(hwProbeFlag));
+    }
+
+    // A failed first load must not lock hardware decoding before the first real video opens.
+    QVERIFY(writeExecutable(fakeFfprobe,
+        QStringLiteral("#!/bin/sh\n"
+                       "case \"$*\" in\n"
+                       "  *missing.webm*) echo 'no such file' >&2; exit 1 ;;\n"
+                       "esac\n"
+                       "printf '%s' '{\"streams\":[{\"index\":0,\"codec_type\":\"video\","
+                       "\"codec_name\":\"av1\",\"width\":160,\"height\":120,\"duration\":\"1.0\"}],"
+                       "\"format\":{\"duration\":\"1.0\"}}'\n").toUtf8()));
+    QVERIFY(setHwAv1Exit(218));
+    QFile::remove(hwProbeFlag);
+    qunsetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES");
+    {
+        ThumbProvider provider;
+        Backend backend(&provider, new FakeFilePicker);
+        QSignalSpy errorSpy(&backend, &Backend::loadError);
+        QVERIFY(backend.load(QUrl::fromLocalFile(media.filePath(QStringLiteral("missing.webm")))));
+        QTRY_COMPARE_WITH_TIMEOUT(errorSpy.count(), 1, 10000);
+        waitForProbe(backend);
+        QVERIFY(!qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"));
+
+        QVERIFY(backend.load(QUrl::fromLocalFile(clip)));
+        waitForProbe(backend);
+        QVERIFY(qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"));
+        QCOMPARE(qgetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"), QByteArray());
+    }
+}
+
+void BackendTests::qmlDefersMediaCreationAndDecodesAv1InSoftware() {
+    const QString realFfmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    QVERIFY2(!realFfmpeg.isEmpty(), "ffmpeg is available");
+
+    // Generate a real synthetic AV1 WebM if an AV1 encoder is compiled in.
+    QTemporaryDir work, bin;
+    QVERIFY(work.isValid() && bin.isValid());
+    const QString av1Clip = work.filePath(QStringLiteral("synthetic-av1.webm"));
+    bool encodedAv1 = false;
+    for (const QString &encoder : {QStringLiteral("libsvtav1"), QStringLiteral("libaom-av1")}) {
+        QProcess enc;
+        enc.start(realFfmpeg, {
+            QStringLiteral("-loglevel"), QStringLiteral("error"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("testsrc=size=160x120:rate=10:duration=1"),
+            QStringLiteral("-c:v"), encoder,
+            QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+            QStringLiteral("-y"), av1Clip,
+        });
+        if (enc.waitForFinished(30000) && enc.exitStatus() == QProcess::NormalExit && enc.exitCode() == 0) {
+            encodedAv1 = true;
+            break;
+        }
+    }
+    if (!encodedAv1)
+        QSKIP("no AV1 encoder available in ffmpeg");
+
+    // Wrap ffmpeg so `-hwaccel` AV1 probes deterministically fail (simulating a
+    // VA-API driver without AV1 profile support on any host) while delegating
+    // ordinary ffmpeg calls (such as thumbnails) to the real binary.
+    const QString fakeFfmpeg = bin.filePath(QStringLiteral("ffmpeg"));
+    QVERIFY(writeExecutable(fakeFfmpeg,
+        QStringLiteral("#!/bin/sh\n"
+                       "for arg in \"$@\"; do\n"
+                       "  if [ \"$arg\" = \"-hwaccel\" ]; then exit 218; fi\n"
+                       "done\n"
+                       "exec \"%1\" \"$@\"\n").arg(realFfmpeg).toUtf8()));
+
+    QProcess child;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"));
+    env.insert(QStringLiteral("PATH"), bin.path() + QLatin1Char(':') + env.value(QStringLiteral("PATH")));
+    env.insert(QStringLiteral("OMACUT_TEST_AV1_CHILD"), av1Clip);
+    child.setProcessEnvironment(env);
+    child.start(QCoreApplication::applicationFilePath(),
+                {QStringLiteral("av1SoftwareFallbackSubprocess")});
+    QVERIFY2(child.waitForFinished(30000), qPrintable(QString::fromUtf8(child.readAllStandardError())));
+    const QString out = QString::fromUtf8(child.readAllStandardOutput() + child.readAllStandardError());
+    QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, qPrintable(out));
+}
+
+void BackendTests::av1SoftwareFallbackSubprocess() {
+    const QString av1Clip = qEnvironmentVariable("OMACUT_TEST_AV1_CHILD");
+    if (av1Clip.isEmpty())
+        QSKIP("only runs as the AV1 fallback child process");
+
+    ThumbProvider provider;
+    Backend backend(&provider, new FakeFilePicker);
+    const QString sourceDir = QUrl::fromLocalFile(QFileInfo(mainQmlPath()).absolutePath()).toString();
+    QmlHarness harness(backend, QStringLiteral("import \"%1\" as Editor\n"
+                                               "Editor.Main { function ensureAudioOutput() {} }")
+                                    .arg(sourceDir).toUtf8());
+    QQuickWindow *window = harness.window();
+    QVERIFY(window);
+
+    // Before a video is opened, Main.qml must not instantiate VideoOutput or
+    // MediaPlayer so Qt Multimedia does not cache hardware device types early.
+    QVERIFY(window->property("videoOut").value<QObject *>() == nullptr);
+    QVERIFY(window->findChild<QMediaPlayer *>() == nullptr);
+    QVERIFY(!qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"));
+
+    // Loading the AV1 clip probes off-thread, disables HW decode, and then
+    // creates VideoOutput/MediaPlayer which decodes a real frame via libdav1d.
+    QVERIFY(backend.load(QUrl::fromLocalFile(av1Clip)));
+    waitForProbe(backend);
+
+    QVERIFY(qEnvironmentVariableIsSet("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"));
+    QCOMPARE(qgetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"), QByteArray());
+
+    auto *player = window->findChild<QMediaPlayer *>();
+    QVERIFY(player);
+    QObject *videoOut = window->property("videoOut").value<QObject *>();
+    QVERIFY(videoOut);
+    auto *sink = videoOut->property("videoSink").value<QVideoSink *>();
+    QVERIFY(sink);
+
+    int validFrames = 0;
+    if (sink->videoFrame().isValid())
+        ++validFrames;
+    QObject::connect(sink, &QVideoSink::videoFrameChanged, window, [&](const QVideoFrame &frame) {
+        if (frame.isValid() && !frame.size().isEmpty())
+            ++validFrames;
+    });
+    if (validFrames == 0)
+        player->play();
+    QTRY_VERIFY_WITH_TIMEOUT(validFrames > 0, 10000);
+    player->stop();
 }
 
 void BackendTests::thumbProviderServesAndCachesFrames() {
@@ -1589,6 +1900,8 @@ void BackendTests::qmlDoesNotCreateAudioOutputWithoutVideo() {
     QVERIFY2(harness.window(), qPrintable(mainQmlPath()));
     QVERIFY(harness.window()->property("audioOutputReady").isValid());
     QCOMPARE(harness.window()->property("audioOutputReady").toBool(), false);
+    QVERIFY(harness.window()->property("videoOut").value<QObject *>() == nullptr);
+    QVERIFY(harness.window()->findChild<QMediaPlayer *>() == nullptr);
 }
 
 void BackendTests::qmlShortcutsTriggerBackendActions() {

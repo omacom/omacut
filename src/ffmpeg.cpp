@@ -6,6 +6,7 @@
 #include <QByteArrayView>
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -154,6 +155,8 @@ VideoInfo probe(const QString &path) {
         return info;
     }
 
+    info.codec = stream.value("codec_name").toString();
+    info.videoStreamIndex = stream.value("index").toInt(-1);
     info.width = stream.value("width").toInt();
     info.height = stream.value("height").toInt();
     // Phones record sideways and say how to turn it upright, in a display
@@ -188,6 +191,49 @@ VideoInfo probe(const QString &path) {
     if (!info.ok)
         info.error = QCoreApplication::translate("ffmpeg", "Video has a zero or invalid duration.");
     return info;
+}
+
+QByteArray defaultDecodingHwDeviceTypes() {
+    return QFileInfo::exists(QStringLiteral("/sys/module/nvidia"))
+        ? QByteArrayLiteral("cuda")
+        : QByteArrayLiteral("vaapi,cuda");
+}
+
+bool supportsHardwareAv1(const QString &path, int streamIndex, const QString &hwaccel,
+                         int timeoutMs, const std::function<bool()> &stopRequested) {
+    if (hwaccel.isEmpty() || (stopRequested && stopRequested()))
+        return true;
+    const QString ffmpeg = toolPath("ffmpeg");
+    if (ffmpeg.isEmpty())
+        return true;
+
+    const QString streamMap = streamIndex >= 0
+        ? QStringLiteral("0:%1").arg(streamIndex)
+        : QStringLiteral("0:V:0");
+    QProcess proc;
+    proc.start(ffmpeg, {
+        "-nostdin", "-v", "error", "-xerror",
+        "-hwaccel", hwaccel,
+        "-c:v", "av1",
+        "-i", QStringLiteral("file:") + path,
+        "-map", streamMap,
+        "-frames:v", "1",
+        "-f", "null", "-",
+    });
+    if (!proc.waitForStarted(5000))
+        return true;
+    QElapsedTimer clock;
+    clock.start();
+    while (!proc.waitForFinished(kThumbPollMs)) {
+        if (proc.state() == QProcess::NotRunning)
+            break;
+        if ((stopRequested && stopRequested()) || clock.elapsed() > timeoutMs) {
+            proc.kill();
+            proc.waitForFinished(1000);
+            return true;
+        }
+    }
+    return proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;
 }
 
 namespace {

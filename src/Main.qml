@@ -19,6 +19,8 @@ ApplicationWindow {
     readonly property color accentForeground: theme.accentForeground
     readonly property bool audioOutputReady: audioOutput !== null
     property var audioOutput: null
+    property var videoOut: null
+    property var player: null
     property string noticeText: ""
     property bool helpVisible: false
     property bool quitConfirmVisible: false
@@ -59,7 +61,7 @@ ApplicationWindow {
         if (backend.busy)
             return;
         if (unexported) {
-            player.pause();
+            pausePlayer();
             openConfirmVisible = true;
             return;
         }
@@ -68,7 +70,7 @@ ApplicationWindow {
     function addVideo() {
         if (backend.busy)
             return;
-        player.pause();
+        pausePlayer();
         backend.addVideoDialog(editBar.playheadSec);
     }
     // Dropped videos open into an empty window, and otherwise join the edit
@@ -83,8 +85,23 @@ ApplicationWindow {
     function exportVideo() {
         if (!win.hasVideo || timeline.duration <= 0 || backend.busy)
             return;
-        player.pause();
+        pausePlayer();
         backend.exportDialog();
+    }
+    // Qt Multimedia caches QT_FFMPEG_DECODING_HW_DEVICE_TYPES once per process
+    // on the first VideoOutput/MediaPlayer, so create them only once the first
+    // video has been probed and Backend has configured hardware decoding.
+    function ensureMedia() {
+        if (!win.hasVideo)
+            return;
+        if (videoOut === null)
+            videoOut = videoOutputComponent.createObject(videoHost);
+        if (player === null)
+            player = playerComponent.createObject(win);
+    }
+    function pausePlayer() {
+        if (player)
+            player.pause();
     }
     function ensureAudioOutput() {
         if (audioOutput === null && win.hasVideo)
@@ -98,7 +115,7 @@ ApplicationWindow {
         oldAudioOutput.destroy();
     }
     function playing() {
-        return player.playbackState === MediaPlayer.PlayingState && !player.priming;
+        return player !== null && player.playbackState === MediaPlayer.PlayingState && !player.priming;
     }
     function togglePlay() {
         if (!win.hasVideo || timeline.duration <= 0)
@@ -135,7 +152,7 @@ ApplicationWindow {
     property bool quitting: false
     function requestQuit() {
         if (quitAsks) {
-            if (player.playbackState === MediaPlayer.PlayingState)
+            if (player && player.playbackState === MediaPlayer.PlayingState)
                 player.pause();
             quitConfirmVisible = true;
             return;
@@ -147,20 +164,27 @@ ApplicationWindow {
     // backstop. The quitting flag stops onClosing from re-asking on the way out.
     function forceQuit() {
         quitting = true;
-        player.stop();
+        if (player)
+            player.stop();
         releaseAudioOutput();
         win.close();
         Qt.quit();
     }
 
-    Component.onCompleted: ensureAudioOutput()
+    Component.onCompleted: {
+        ensureMedia();
+        ensureAudioOutput();
+    }
     onHasVideoChanged: {
         if (hasVideo) {
+            ensureMedia();
             ensureAudioOutput();
         } else {
-            player.wasPlaying = false;
-            player.lateEofResumeMs = -1;
-            player.stop();
+            if (player) {
+                player.wasPlaying = false;
+                player.lateEofResumeMs = -1;
+                player.stop();
+            }
             releaseAudioOutput();
         }
     }
@@ -248,8 +272,10 @@ ApplicationWindow {
             seekTo(editBar.playheadSec + 0.2 * direction);
         } else {
             // A source still loading must not start playing once it's in.
-            player.pause();
-            player.pendingPlay = false;
+            if (player) {
+                player.pause();
+                player.pendingPlay = false;
+            }
             backend.stepFrame(editBar.playheadSec, direction);
         }
     }
@@ -273,7 +299,7 @@ ApplicationWindow {
         context: Qt.ApplicationShortcut
         enabled: win.editing
         onActivated: {
-            player.pause();
+            pausePlayer();
             seekTo(timeline.edgeFrom(editBar.playheadSec, -1));
         }
     }
@@ -283,7 +309,7 @@ ApplicationWindow {
         context: Qt.ApplicationShortcut
         enabled: win.editing
         onActivated: {
-            player.pause();
+            pausePlayer();
             seekTo(timeline.edgeFrom(editBar.playheadSec, 1));
         }
     }
@@ -441,10 +467,12 @@ ApplicationWindow {
         }
     }
 
-    MediaPlayer {
-        id: player
-        videoOutput: videoOut
-        audioOutput: win.audioOutput
+    Component {
+        id: playerComponent
+        MediaPlayer {
+            id: mediaPlayer
+            videoOutput: win.videoOut
+            audioOutput: win.audioOutput
 
         // The clip on screen, and where to go once a newly set source has
         // loaded (pendingMs is -1 when nothing is waiting).
@@ -597,18 +625,18 @@ ApplicationWindow {
         }
         onPositionChanged: {
             if (priming) {
-                if (player.position > primeMs)
+                if (mediaPlayer.position > primeMs)
                     finishPriming();
                 return;
             }
             if (pendingMs >= 0 || clip < 0 || clip >= timeline.clips.length)
                 return;
             if (lateEofResumeMs >= 0 && playbackState === MediaPlayer.PlayingState
-                    && player.position !== lateEofResumeMs)
+                    && mediaPlayer.position !== lateEofResumeMs)
                 lateEofResumeMs = -1;
-            var c = timeline.clips[clip], t = player.position / 1000;
+            var c = timeline.clips[clip], t = mediaPlayer.position / 1000;
             if (!win.playing() && pausedSourceTime >= 0
-                    && player.position === Math.round(pausedSourceTime * 1000))
+                    && mediaPlayer.position === Math.round(pausedSourceTime * 1000))
                 t = pausedSourceTime;
             // Play the clips in order: carry on into a clip that continues
             // this one, jump to any other, and stop after the last.
@@ -623,6 +651,7 @@ ApplicationWindow {
             if (!editBar.interacting)
                 editBar.playheadSec = c.start + Math.max(0, Math.min(t, c.out) - c.in);
         }
+        }
     }
 
     // After an edit, the clip under the playhead may be another one now, or
@@ -634,7 +663,7 @@ ApplicationWindow {
         }
     }
     function resync() {
-        if (!hasVideo || timeline.duration <= 0 || editBar.interacting)
+        if (!hasVideo || timeline.duration <= 0 || editBar.interacting || !player)
             return;
         var t = Math.min(editBar.playheadSec, timeline.duration);
         var i = timeline.clipAt(t), clip = timeline.clips[i];
@@ -656,6 +685,13 @@ ApplicationWindow {
     }
 
     Component {
+        id: videoOutputComponent
+        VideoOutput {
+            anchors.fill: parent
+        }
+    }
+
+    Component {
         id: audioOutputComponent
         AudioOutput {
             // Follows the system's default output as it changes, between
@@ -663,7 +699,7 @@ ApplicationWindow {
             // output, so nothing watches devices before a video is open.
             property MediaDevices devices: MediaDevices {}
             device: devices.defaultAudioOutput
-            muted: player.priming
+            muted: win.player !== null && win.player.priming
         }
     }
 
@@ -671,7 +707,7 @@ ApplicationWindow {
         id: primeFallback
         interval: 250
         repeat: false
-        onTriggered: player.finishPriming()
+        onTriggered: if (win.player) win.player.finishPriming()
     }
 
     Timer {
@@ -781,15 +817,15 @@ ApplicationWindow {
             color: "black"
             clip: true
 
-            VideoOutput {
-                id: videoOut
+            Item {
+                id: videoHost
                 anchors.fill: parent
             }
             Connections {
-                target: videoOut.videoSink
-                enabled: player.priming
+                target: win.videoOut ? win.videoOut.videoSink : null
+                enabled: win.player !== null && win.player.priming
                 function onVideoFrameChanged(frame) {
-                    player.finishPriming();
+                    win.player.finishPriming();
                 }
             }
 
@@ -869,10 +905,12 @@ ApplicationWindow {
                 accent: win.accent
                 accentForeground: win.accentForeground
                 onScrub: (seconds) => {
-                    player.pause();
+                    win.pausePlayer();
                     seekTo(seconds);
                 }
                 onScrubClip: (index, sourceTime) => {
+                    if (!win.hasVideo)
+                        return;
                     player.pause();
                     player.show(index, sourceTime, false);
                 }
@@ -947,8 +985,10 @@ ApplicationWindow {
                 && drag.urls.every((url) => /^file:\/\/\/(?!\/)/.test(url.toString()));
         }
         onDropped: (drop) => {
-            player.pause();
-            player.pendingPlay = false;
+            if (player) {
+                player.pause();
+                player.pendingPlay = false;
+            }
             if (win.dropVideos(drop.urls))
                 drop.accept(Qt.CopyAction);
         }
@@ -1121,12 +1161,16 @@ ApplicationWindow {
             noticeTimer.stop();
             // Drop any prime or load still pending for the last video.
             primeFallback.stop();
-            player.priming = false;
-            player.wasPlaying = false;
-            player.lateEofResumeMs = -1;
-            player.pendingMs = -1;
-            // Load afresh, even the same path: it may be a new file now.
-            player.source = "";
+            if (win.hasVideo)
+                win.ensureMedia();
+            if (player) {
+                player.priming = false;
+                player.wasPlaying = false;
+                player.lateEofResumeMs = -1;
+                player.pendingMs = -1;
+                // Load afresh, even the same path: it may be a new file now.
+                player.source = "";
+            }
             editBar.zoomed = false;
             editBar.playheadSec = 0;
             if (win.hasVideo)
