@@ -1,3 +1,6 @@
+#include <QScopeGuard>
+#include <QFontInfo>
+#include <QFontDatabase>
 #include <QtTest>
 
 #include <QDBusConnection>
@@ -3101,23 +3104,58 @@ void BackendTests::themeFollowsASymlinkSwitch() {
 }
 
 void BackendTests::themeFollowsOmarchyFontAndTextSize() {
+    // fontconfig reads the user's fonts.conf below XDG_CONFIG_HOME, as from ~/.config.
     QTemporaryDir dir;
-    QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("theme")));
-    QVERIFY(writeFile(dir.filePath(QStringLiteral("theme/shell.toml")), "[font]\nbase-size = 15\n"));
+    const bool hadConfigHome = qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+    const QByteArray configHome = qgetenv("XDG_CONFIG_HOME");
+    qputenv("XDG_CONFIG_HOME", QFile::encodeName(dir.path()));
+    const auto restore = qScopeGuard([&] {
+        if (hadConfigHome)
+            qputenv("XDG_CONFIG_HOME", configHome);
+        else
+            qunsetenv("XDG_CONFIG_HOME");
+    });
+    // Replaced by a rename, as omarchy-font-set and omarchy-display-text-size write them.
+    const auto put = [&](const QString &name, const QByteArray &data) {
+        QDir(dir.path()).mkpath(QFileInfo(dir.filePath(name)).path());
+        QFile file(dir.filePath(name + ".new"));
+        if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size())
+            return false;
+        file.close();
+        return std::rename(QFile::encodeName(file.fileName()).constData(), QFile::encodeName(dir.filePath(name)).constData()) == 0;
+    };
+
+    // A real family other than the one monospace means now, to switch to.
+    const QString before = QFontInfo(QFont(QStringLiteral("monospace"))).family();
+    const QStringList generic{"monospace", "sans-serif", "sans serif", "sans", "serif", "system-ui"};
+    QString other;
+    for (const QString &family : QFontDatabase::families())
+        if (family != before && !family.contains('[') && !generic.contains(family.toLower())) {
+            other = family;
+            break;
+        }
+    if (other.isEmpty())
+        QSKIP("no second font family is installed");
+
+    QVERIFY(put(QStringLiteral("theme/shell.toml"), "[font]\nbase-size = 15\n"));
     Theme theme(dir.path());
     QCOMPARE(theme.textScale(), 1.25);
-    QCOMPARE(theme.fontFamily(), QStringLiteral("monospace"));
 
-    // The user's text size wins over the theme's, as `omarchy display text size` writes it.
-    QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("omarchy")));
-    QVERIFY(writeFile(dir.filePath(QStringLiteral("omarchy/shell.toml")), "[bar]\nbase-size = 30\n[font]\nbase-size = 18\n"));
+    // The user's text size wins over the theme's.
+    QVERIFY(put(QStringLiteral("omarchy/shell.toml"), "[bar]\nbase-size = 30\n[font]\nbase-size = 18\n"));
     QTRY_COMPARE(theme.textScale(), 1.5);
 
-    // `omarchy font set` rewrites fonts.conf, and the family is resolved afresh.
-    QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("fontconfig")));
-    QVERIFY(writeFile(dir.filePath(QStringLiteral("fontconfig/fonts.conf")), "<fontconfig/>\n"));
-    QTRY_VERIFY(theme.fontFamily() != QStringLiteral("monospace"));
-    QVERIFY(!theme.fontFamily().isEmpty());
+    QVERIFY(put(QStringLiteral("fontconfig/fonts.conf"),
+                "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n<fontconfig>\n"
+                "  <match target=\"pattern\">\n    <test name=\"family\" qual=\"any\"><string>monospace</string></test>\n"
+                "    <edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>" + other.toUtf8()
+                    + "</string></edit>\n  </match>\n</fontconfig>\n"));
+    QTRY_COMPARE(theme.fontFamily(), other);
+
+    // A later text size change keeps that font, rather than the one Qt resolved at launch.
+    QVERIFY(put(QStringLiteral("omarchy/shell.toml"), "[font]\nbase-size = 12\n"));
+    QTRY_COMPARE(theme.textScale(), 1.0);
+    QCOMPARE(theme.fontFamily(), other);
 }
 
 void BackendTests::themeFollowsHyprlandRounding() {

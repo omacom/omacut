@@ -181,9 +181,10 @@ void Theme::reload() {
         if (QFileInfo::exists(path))
             m_watcher.addPath(path);
 
-    // Until fonts.conf changes, Qt's own fontconfig, read at launch, resolves monospace.
-    const QString family = QFileInfo(m_fontConfig).lastModified() == m_fontConfigTime ? QStringLiteral("monospace")
-                                                                                        : monospaceFamily();
+    // Qt's own fontconfig, read at launch, resolves monospace until fonts.conf changes.
+    const QDateTime fontConfigTime = QFileInfo(m_fontConfig).lastModified();
+    const QString family = fontConfigTime == m_fontConfigTime ? m_fontFamily : monospaceFamily();
+    m_fontConfigTime = fontConfigTime;
     // The user's text size wins, then the theme's, as the Omarchy shell resolves it.
     int textSize = readBaseSize(m_shellConfig);
     if (textSize <= 0)
