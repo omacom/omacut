@@ -178,7 +178,7 @@ void Theme::reload() {
     };
     const QString ancestor = nearest(m_directory);
     QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
-                           m_directory + "/theme", m_directory + "/theme/colors.toml",
+                           m_directory + "/theme", m_directory + "/theme/colors.toml", m_directory + "/theme/shell.toml",
                            nearest(QFileInfo(m_shellConfig).absolutePath()), m_shellConfig,
                            nearest(QFileInfo(m_fontConfig).absolutePath()), m_fontConfig};
     candidates.removeDuplicates();

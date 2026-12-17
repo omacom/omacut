@@ -1015,6 +1015,8 @@ ApplicationWindow {
             anchors.centerIn: parent
             width: helpColumn.width + 56
             height: helpColumn.height + 48
+            // Shrunk to fit when a large Omarchy text size makes it taller than the window.
+            scale: Math.min(1, (parent.height - 32) / height)
 
             Column {
                 id: helpColumn
