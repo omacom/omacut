@@ -3114,7 +3114,7 @@ void BackendTests::themeFollowsOmarchyFontAndTextSize() {
         else
             qunsetenv("XDG_CONFIG_HOME");
     });
-    // Replaced by a rename, as omarchy-font-set and omarchy-display-text-size write them.
+    // Replaced by a rename, which drops a watch on the file; Omarchy's commands write in place.
     const auto put = [&](const QString &name, const QByteArray &data) {
         QDir(dir.path()).mkpath(QFileInfo(dir.filePath(name)).path());
         QFile file(dir.filePath(name + ".new"));
@@ -3153,11 +3153,21 @@ void BackendTests::themeFollowsOmarchyFontAndTextSize() {
                 "    <edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>" + other.toHtmlEscaped().toUtf8()
                     + "</string></edit>\n  </match>\n</fontconfig>\n"));
     QTRY_COMPARE(theme.fontFamily(), other);
+    QCOMPARE(QGuiApplication::font().family(), other);
 
     // A later text size change keeps that font, rather than the one Qt resolved at launch.
     QVERIFY(put(QStringLiteral("omarchy/shell.toml"), "[font]\nbase-size = 12\n"));
     QTRY_COMPARE(theme.textScale(), 1.0);
     QCOMPARE(theme.fontFamily(), other);
+
+    // And a second change is followed as the first was.
+    QVERIFY(put(QStringLiteral("fontconfig/fonts.conf"),
+                "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n<fontconfig>\n"
+                "  <match target=\"pattern\">\n    <test name=\"family\" qual=\"any\"><string>monospace</string></test>\n"
+                "    <edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>" + before.toHtmlEscaped().toUtf8()
+                    + "</string></edit>\n  </match>\n</fontconfig>\n"));
+    QTRY_COMPARE(theme.fontFamily(), before);
+    QCOMPARE(QGuiApplication::font().family(), before);
 }
 
 void BackendTests::themeFollowsHyprlandRounding() {

@@ -1,6 +1,5 @@
 // omacut — a dead-simple video editor: cut, split and join clips from your videos. Qt Quick UI, ffmpeg cuts.
 
-#include <QFont>
 #include <QGuiApplication>
 #include <QFileInfo>
 #include <QIcon>
@@ -42,12 +41,6 @@ int main(int argc, char *argv[]) {
     // = this name) and taskbars pick up our installed icon.
     app.setDesktopFileName("omacut");
     app.setWindowIcon(QIcon::fromTheme("omacut"));
-
-    // Omarchy points fontconfig's monospace at the font picked in its menu, so
-    // anything that sets no font of its own takes the user's, never Qt's default.
-    QFont font("monospace");
-    font.setStyleHint(QFont::Monospace);
-    app.setFont(font);
 
     // Modern, themeable controls (the same family Quickshell builds on).
     QQuickStyle::setStyle("Material");

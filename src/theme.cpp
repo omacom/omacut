@@ -4,6 +4,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
@@ -189,6 +191,13 @@ void Theme::reload() {
     const QDateTime fontConfigTime = QFileInfo(m_fontConfig).lastModified();
     const QString family = fontConfigTime == m_fontConfigTime ? m_fontFamily : resolveFamily("monospace");
     m_fontConfigTime = fontConfigTime;
+    // Anything that sets no font of its own, such as a tooltip first shown after a
+    // change, takes the user's font rather than Qt's default.
+    if (QGuiApplication::font().family() != family) {
+        QFont font(family);
+        font.setStyleHint(QFont::Monospace);
+        QGuiApplication::setFont(font);
+    }
     // The user's text size wins, then the theme's, as the Omarchy shell resolves it.
     int textSize = readBaseSize(m_shellConfig);
     if (textSize <= 0)
