@@ -320,7 +320,7 @@ Item {
                     color: hot ? root.accent : "#e0202023"
                     Text {
                         anchors.centerIn: parent; anchors.verticalCenterOffset: -1
-                        text: "×"; font.pixelSize: 16; font.weight: Font.DemiBold
+                        text: "×"; font.family: theme.fontFamily; font.pixelSize: 16; font.weight: Font.DemiBold
                         color: remove.hot ? root.accentForeground : "white"
                     }
                 }
@@ -371,8 +371,8 @@ Item {
         Text {
             id: label; anchors.centerIn: parent; color: "white"
             text: parent.dragging ? Format.fmt(area.activeTime) : parent.hint
-            font.pixelSize: parent.dragging ? 15 : 12
-            font.family: parent.dragging ? "monospace" : Qt.application.font.family
+            font.pixelSize: Math.round((parent.dragging ? 15 : 12) * theme.textScale)
+            font.family: theme.fontFamily
             font.weight: parent.dragging ? Font.DemiBold : Font.Normal
         }
     }

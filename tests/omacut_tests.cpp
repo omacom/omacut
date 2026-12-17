@@ -1,3 +1,5 @@
+#include <QScopeGuard>
+#include <QFontDatabase>
 #include <QtTest>
 
 #include <QDBusConnection>
@@ -409,6 +411,7 @@ private slots:
     void themeFollowsOmarchyInstalledLater();
     void themeFollowsASymlinkSwitch();
     void themeFollowsHyprlandRounding();
+    void themeFollowsOmarchyFontAndTextSize();
     void translatorFallsBackToEnglish();
     void translatorFollowsTheLanguageFile();
     void translatorPicksPluralForms();
@@ -3097,6 +3100,74 @@ void BackendTests::themeFollowsASymlinkSwitch() {
 
     QVERIFY(writeFile(dir.filePath(QStringLiteral("themes/b/colors.toml")), "accent = \"#333333\"\n"));
     QTRY_COMPARE(theme.accent(), QStringLiteral("#333333"));
+}
+
+void BackendTests::themeFollowsOmarchyFontAndTextSize() {
+    // fontconfig reads the user's fonts.conf below XDG_CONFIG_HOME, as from ~/.config.
+    QTemporaryDir dir;
+    const bool hadConfigHome = qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+    const QByteArray configHome = qgetenv("XDG_CONFIG_HOME");
+    qputenv("XDG_CONFIG_HOME", QFile::encodeName(dir.path()));
+    const auto restore = qScopeGuard([&] {
+        if (hadConfigHome)
+            qputenv("XDG_CONFIG_HOME", configHome);
+        else
+            qunsetenv("XDG_CONFIG_HOME");
+    });
+    // Replaced by a rename, which drops a watch on the file; Omarchy's commands write in place.
+    const auto put = [&](const QString &name, const QByteArray &data) {
+        QDir(dir.path()).mkpath(QFileInfo(dir.filePath(name)).path());
+        QFile file(dir.filePath(name + ".new"));
+        if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size())
+            return false;
+        file.close();
+        return std::rename(QFile::encodeName(file.fileName()).constData(), QFile::encodeName(dir.filePath(name)).constData()) == 0;
+    };
+
+    QVERIFY(put(QStringLiteral("theme/shell.toml"), "[font]\nbase-size = 15\n"));
+    Theme theme(dir.path());
+    QCOMPARE(theme.textScale(), 1.25);
+
+    // The user's text size wins over the theme's, within Folio's bounds.
+    QVERIFY(put(QStringLiteral("omarchy/shell.toml"), "[bar]\nbase-size = 30\n[font]\nbase-size = 18\n"));
+    QTRY_COMPARE(theme.textScale(), 1.5);
+    QVERIFY(put(QStringLiteral("omarchy/shell.toml"), "[font]\nbase-size = 64\n"));
+    QTRY_COMPARE(theme.textScale(), 2.0);
+
+    // A real family other than the one monospace means now, that fontconfig
+    // answers by that name, to switch to.
+    const QString before = Theme::resolveFamily(QStringLiteral("monospace"));
+    const QStringList generic{"monospace", "sans-serif", "sans serif", "sans", "serif", "system-ui"};
+    QString other;
+    for (const QString &family : QFontDatabase::families())
+        if (family != before && !generic.contains(family.toLower()) && Theme::resolveFamily(family) == family) {
+            other = family;
+            break;
+        }
+    if (other.isEmpty())
+        QSKIP("no second font family is installed");
+
+    QVERIFY(put(QStringLiteral("fontconfig/fonts.conf"),
+                "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n<fontconfig>\n"
+                "  <match target=\"pattern\">\n    <test name=\"family\" qual=\"any\"><string>monospace</string></test>\n"
+                "    <edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>" + other.toHtmlEscaped().toUtf8()
+                    + "</string></edit>\n  </match>\n</fontconfig>\n"));
+    QTRY_COMPARE(theme.fontFamily(), other);
+    QCOMPARE(QGuiApplication::font().family(), other);
+
+    // A later text size change keeps that font, rather than the one Qt resolved at launch.
+    QVERIFY(put(QStringLiteral("omarchy/shell.toml"), "[font]\nbase-size = 12\n"));
+    QTRY_COMPARE(theme.textScale(), 1.0);
+    QCOMPARE(theme.fontFamily(), other);
+
+    // And a second change is followed as the first was.
+    QVERIFY(put(QStringLiteral("fontconfig/fonts.conf"),
+                "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n<fontconfig>\n"
+                "  <match target=\"pattern\">\n    <test name=\"family\" qual=\"any\"><string>monospace</string></test>\n"
+                "    <edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>" + before.toHtmlEscaped().toUtf8()
+                    + "</string></edit>\n  </match>\n</fontconfig>\n"));
+    QTRY_COMPARE(theme.fontFamily(), before);
+    QCOMPARE(QGuiApplication::font().family(), before);
 }
 
 void BackendTests::themeFollowsHyprlandRounding() {
