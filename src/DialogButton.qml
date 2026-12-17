@@ -28,7 +28,7 @@ Button {
         text: control.formattedText
         textFormat: Text.StyledText
         color: control.primary ? theme.accentForeground : "white"
-        font.pixelSize: 13
+        font.pixelSize: Math.round(13 * theme.textScale)
         font.weight: Font.DemiBold
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter

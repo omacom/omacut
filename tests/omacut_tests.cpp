@@ -409,6 +409,7 @@ private slots:
     void themeFollowsOmarchyInstalledLater();
     void themeFollowsASymlinkSwitch();
     void themeFollowsHyprlandRounding();
+    void themeFollowsOmarchyFontAndTextSize();
     void translatorFallsBackToEnglish();
     void translatorFollowsTheLanguageFile();
     void translatorPicksPluralForms();
@@ -3097,6 +3098,26 @@ void BackendTests::themeFollowsASymlinkSwitch() {
 
     QVERIFY(writeFile(dir.filePath(QStringLiteral("themes/b/colors.toml")), "accent = \"#333333\"\n"));
     QTRY_COMPARE(theme.accent(), QStringLiteral("#333333"));
+}
+
+void BackendTests::themeFollowsOmarchyFontAndTextSize() {
+    QTemporaryDir dir;
+    QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("theme")));
+    QVERIFY(writeFile(dir.filePath(QStringLiteral("theme/shell.toml")), "[font]\nbase-size = 15\n"));
+    Theme theme(dir.path());
+    QCOMPARE(theme.textScale(), 1.25);
+    QCOMPARE(theme.fontFamily(), QStringLiteral("monospace"));
+
+    // The user's text size wins over the theme's, as `omarchy display text size` writes it.
+    QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("omarchy")));
+    QVERIFY(writeFile(dir.filePath(QStringLiteral("omarchy/shell.toml")), "[bar]\nbase-size = 30\n[font]\nbase-size = 18\n"));
+    QTRY_COMPARE(theme.textScale(), 1.5);
+
+    // `omarchy font set` rewrites fonts.conf, and the family is resolved afresh.
+    QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("fontconfig")));
+    QVERIFY(writeFile(dir.filePath(QStringLiteral("fontconfig/fonts.conf")), "<fontconfig/>\n"));
+    QTRY_VERIFY(theme.fontFamily() != QStringLiteral("monospace"));
+    QVERIFY(!theme.fontFamily().isEmpty());
 }
 
 void BackendTests::themeFollowsHyprlandRounding() {

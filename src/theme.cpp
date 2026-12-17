@@ -7,16 +7,49 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QRegularExpression>
 #include <QTextStream>
 #include <cmath>
+#include <fontconfig/fontconfig.h>
 
 namespace {
 const QString kDefaultAccent = QStringLiteral("#FFD60A");
+
+// The family fontconfig gives monospace, which omarchy-font-set points at the
+// font picked in Omarchy's menu. Loaded afresh, since Qt's copy is from launch.
+QString monospaceFamily() {
+    QString family = QStringLiteral("monospace");
+    FcConfig *config = FcInitLoadConfigAndFonts();
+    FcPattern *pattern = FcNameParse(reinterpret_cast<const FcChar8 *>("monospace"));
+    if (config && pattern) {
+        FcConfigSubstitute(config, pattern, FcMatchPattern);
+        FcDefaultSubstitute(pattern);
+        FcResult result;
+        if (FcPattern *match = FcFontMatch(config, pattern, &result)) {
+            FcChar8 *name = nullptr;
+            if (FcPatternGetString(match, FC_FAMILY, 0, &name) == FcResultMatch)
+                family = QString::fromUtf8(reinterpret_cast<const char *>(name));
+            FcPatternDestroy(match);
+        }
+    }
+    if (pattern)
+        FcPatternDestroy(pattern);
+    if (config)
+        FcConfigDestroy(config);
+    return family;
 }
+} // namespace
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
     : QObject(parent),
       m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+    // `omarchy display text size` and `omarchy font set` write these; tests
+    // keep theirs in the theme directory.
+    const QString config = directory.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+                                               : directory;
+    m_shellConfig = config + "/omarchy/shell.toml";
+    m_fontConfig = config + "/fontconfig/fonts.conf";
+    m_fontConfigTime = QFileInfo(m_fontConfig).lastModified();
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -103,6 +136,22 @@ QString Theme::readAccent(const QString &path) {
     return kDefaultAccent;
 }
 
+int Theme::readBaseSize(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return 0;
+    bool inFont = false;
+    static const QRegularExpression section(R"re(^\s*\[([^\]]*)\])re");
+    static const QRegularExpression baseSize(R"re(^\s*base-size\s*=\s*([0-9]+))re");
+    for (const QString &line : QString::fromUtf8(file.readAll()).split('\n')) {
+        if (const auto match = section.match(line); match.hasMatch())
+            inFont = match.captured(1).trimmed() == "font";
+        else if (const auto match = baseSize.match(line); inFont && match.hasMatch())
+            return match.captured(1).toInt();
+    }
+    return 0;
+}
+
 // Black or white, whichever reads on the accent (WCAG relative luminance).
 QString Theme::accentForeground() const {
     const QColor c = QColor::fromString(m_accent);
@@ -124,15 +173,28 @@ void Theme::reload() {
     while (!QFileInfo::exists(ancestor) && ancestor != "/")
         ancestor = QFileInfo(ancestor).absolutePath();
     QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
-                           m_directory + "/theme", m_directory + "/theme/colors.toml"};
+                           m_directory + "/theme", m_directory + "/theme/colors.toml",
+                           QFileInfo(m_shellConfig).absolutePath(), m_shellConfig,
+                           QFileInfo(m_fontConfig).absolutePath(), m_fontConfig};
     candidates.removeDuplicates();
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))
             m_watcher.addPath(path);
 
+    // Until fonts.conf changes, Qt's own fontconfig, read at launch, resolves monospace.
+    const QString family = QFileInfo(m_fontConfig).lastModified() == m_fontConfigTime ? QStringLiteral("monospace")
+                                                                                        : monospaceFamily();
+    // The user's text size wins, then the theme's, as the Omarchy shell resolves it.
+    int textSize = readBaseSize(m_shellConfig);
+    if (textSize <= 0)
+        textSize = readBaseSize(m_directory + "/theme/shell.toml");
+    const qreal textScale = textSize > 0 ? textSize / 12.0 : 1;
+
     const auto accent = readAccent(m_directory + "/theme/colors.toml");
-    if (accent != m_accent) {
+    if (accent != m_accent || family != m_fontFamily || textScale != m_textScale) {
         m_accent = accent;
+        m_fontFamily = family;
+        m_textScale = textScale;
         emit changed();
     }
 }
