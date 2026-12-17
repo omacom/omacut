@@ -31,6 +31,8 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 
+#include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <memory>
 
@@ -817,6 +819,35 @@ void BackendTests::probeReportsCodecAndHardwareAv1Support() {
     QVERIFY(writeScript(fakeFfmpeg, "#!/bin/sh\nprintf 'ran\\n' > \"$OMACUT_TEST_ARGS_LOG\"\nexit 218\n"));
     QVERIFY(ffmpeg::supportsHardwareAv1(clip, 0, QStringLiteral("vaapi"), 3000, [] { return true; }));
     QVERIFY(!QFileInfo::exists(argsLog));
+
+    // Both stop and timeout must return promptly and reap a running decoder.
+    QVERIFY(writeScript(fakeFfmpeg,
+        "#!/bin/sh\nprintf '%s\\n' \"$$\" > \"$OMACUT_TEST_ARGS_LOG\"\nexec /bin/sleep 5\n"));
+    for (bool cancel : {true, false}) {
+        QFile::remove(argsLog);
+        const auto decoderPid = [&] {
+            QFile log(argsLog);
+            return log.open(QIODevice::ReadOnly) ? log.readAll().trimmed().toInt() : 0;
+        };
+        int cancelledPid = 0;
+        const auto stop = [&] {
+            if (cancel)
+                cancelledPid = decoderPid();
+            return cancelledPid > 0;
+        };
+        QElapsedTimer elapsed;
+        elapsed.start();
+        QVERIFY(ffmpeg::supportsHardwareAv1(clip, 0, QStringLiteral("vaapi"), cancel ? 3000 : 750, stop));
+        const int pid = decoderPid();
+        QVERIFY(pid > 0);
+        if (cancel)
+            QCOMPARE(cancelledPid, pid);
+        QVERIFY2(elapsed.elapsed() < 2000, cancel ? "Decoder cancellation stalled" : "Decoder timeout stalled");
+        const int signalResult = ::kill(pid, 0);
+        const int signalError = errno;
+        QCOMPARE(signalResult, -1);
+        QCOMPARE(signalError, ESRCH);
+    }
 
     // Missing ffmpeg fails open so hardware decode isn't disabled blindly.
     QFile::remove(fakeFfmpeg);
