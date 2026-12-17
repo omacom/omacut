@@ -1,5 +1,4 @@
 #include <QScopeGuard>
-#include <QFontInfo>
 #include <QFontDatabase>
 #include <QtTest>
 
@@ -3125,30 +3124,33 @@ void BackendTests::themeFollowsOmarchyFontAndTextSize() {
         return std::rename(QFile::encodeName(file.fileName()).constData(), QFile::encodeName(dir.filePath(name)).constData()) == 0;
     };
 
-    // A real family other than the one monospace means now, to switch to.
-    const QString before = QFontInfo(QFont(QStringLiteral("monospace"))).family();
+    QVERIFY(put(QStringLiteral("theme/shell.toml"), "[font]\nbase-size = 15\n"));
+    Theme theme(dir.path());
+    QCOMPARE(theme.textScale(), 1.25);
+
+    // The user's text size wins over the theme's, within Folio's bounds.
+    QVERIFY(put(QStringLiteral("omarchy/shell.toml"), "[bar]\nbase-size = 30\n[font]\nbase-size = 18\n"));
+    QTRY_COMPARE(theme.textScale(), 1.5);
+    QVERIFY(put(QStringLiteral("omarchy/shell.toml"), "[font]\nbase-size = 64\n"));
+    QTRY_COMPARE(theme.textScale(), 2.0);
+
+    // A real family other than the one monospace means now, that fontconfig
+    // answers by that name, to switch to.
+    const QString before = Theme::resolveFamily(QStringLiteral("monospace"));
     const QStringList generic{"monospace", "sans-serif", "sans serif", "sans", "serif", "system-ui"};
     QString other;
     for (const QString &family : QFontDatabase::families())
-        if (family != before && !family.contains('[') && !generic.contains(family.toLower())) {
+        if (family != before && !generic.contains(family.toLower()) && Theme::resolveFamily(family) == family) {
             other = family;
             break;
         }
     if (other.isEmpty())
         QSKIP("no second font family is installed");
 
-    QVERIFY(put(QStringLiteral("theme/shell.toml"), "[font]\nbase-size = 15\n"));
-    Theme theme(dir.path());
-    QCOMPARE(theme.textScale(), 1.25);
-
-    // The user's text size wins over the theme's.
-    QVERIFY(put(QStringLiteral("omarchy/shell.toml"), "[bar]\nbase-size = 30\n[font]\nbase-size = 18\n"));
-    QTRY_COMPARE(theme.textScale(), 1.5);
-
     QVERIFY(put(QStringLiteral("fontconfig/fonts.conf"),
                 "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n<fontconfig>\n"
                 "  <match target=\"pattern\">\n    <test name=\"family\" qual=\"any\"><string>monospace</string></test>\n"
-                "    <edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>" + other.toUtf8()
+                "    <edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>" + other.toHtmlEscaped().toUtf8()
                     + "</string></edit>\n  </match>\n</fontconfig>\n"));
     QTRY_COMPARE(theme.fontFamily(), other);
 

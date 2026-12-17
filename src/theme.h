@@ -30,6 +30,8 @@ public:
     static QString readAccent(const QString &path);
     // `base-size` under `[font]` in a shell.toml, or 0 when it isn't set.
     static int readBaseSize(const QString &path);
+    // The family fontconfig gives `family`, which may be an alias like monospace.
+    static QString resolveFamily(const QString &family);
 
 signals:
     void changed();
