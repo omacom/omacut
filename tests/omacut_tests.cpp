@@ -31,6 +31,7 @@
 
 #include <cstdio>
 #include <memory>
+#include <sys/stat.h>
 
 #include "backend.h"
 #include "filepicker.h"
@@ -341,6 +342,7 @@ private slots:
     void exportDialogDelegatesSuggestedUrl();
     void suggestedExportUrlAlwaysUsesMp4();
     void exportClipWritesMp4();
+    void exportPreservesFilesBesideTheDestination_data();
     void exportPreservesFilesBesideTheDestination();
     void frameStepsFollowPresentationTimes();
     void frameStepFailuresHaveTheirOwnNotice();
@@ -1161,13 +1163,24 @@ void BackendTests::exportClipWritesMp4() {
              qPrintable(formatName(mp4Path)));
 }
 
+void BackendTests::exportPreservesFilesBesideTheDestination_data() {
+    QTest::addColumn<int>("mask");
+    QTest::addColumn<int>("expectedMode");
+    QTest::newRow("normal") << 0022 << 0644;
+    QTest::newRow("private") << 0077 << 0600;
+    QTest::newRow("no-owner-execute") << 0177 << 0600;
+}
+
 void BackendTests::exportPreservesFilesBesideTheDestination() {
+    QFETCH(int, mask);
+    QFETCH(int, expectedMode);
     ThumbProvider provider;
     Backend backend(&provider, new FakeFilePicker);
     QSignalSpy doneSpy(&backend, &Backend::exportDone);
     QSignalSpy failedSpy(&backend, &Backend::exportFailed);
     QVERIFY(backend.load(videoUrl()));
     waitForProbe(backend);
+    waitForBackgroundWork(backend);
 
     const QString outPath = m_dir.filePath(QStringLiteral("beside-existing.mp4"));
     const QString sibling = outPath + QStringLiteral(".omacut-part.mp4");
@@ -1177,19 +1190,21 @@ void BackendTests::exportPreservesFilesBesideTheDestination() {
     QCOMPARE(existing.write(original), original.size());
     existing.close();
 
+    const mode_t previousMask = ::umask(mask);
     backend.exportClips(QUrl::fromLocalFile(outPath), wholeVideo(1.0));
+    ::umask(previousMask);
     QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
     QCOMPARE(failedSpy.count(), 0);
     QCOMPARE(doneSpy.count(), 1);
     QVERIFY(ffmpeg::probe(outPath).ok);
-    const QFileDevice::Permissions perms = QFileInfo(outPath).permissions();
-    QVERIFY(perms & QFile::ReadGroup);
-    QVERIFY(perms & QFile::ReadOther);
+    struct stat fileStat {};
+    QCOMPARE(::stat(QFile::encodeName(outPath).constData(), &fileStat), 0);
+    QCOMPARE(int(fileStat.st_mode & 0777), expectedMode);
     QVERIFY(existing.open(QIODevice::ReadOnly));
     QCOMPARE(existing.readAll(), original);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    QCOMPARE(QDir(m_dir.path()).entryList({QStringLiteral("beside-existing.mp4.omacut-*.mp4")}, QDir::Files),
-             QStringList{QStringLiteral("beside-existing.mp4.omacut-part.mp4")});
+    QVERIFY(QDir(m_dir.path()).entryList({QStringLiteral(".omacut-export-*")},
+                                       QDir::Dirs | QDir::Hidden).isEmpty());
 }
 
 void BackendTests::exportOddSizedWebmWritesEvenMp4() {
@@ -1401,8 +1416,8 @@ void BackendTests::exportClipCanReplaceSourceFile() {
     QVERIFY(ffmpeg::probe(sourcePath).ok);
     QVERIFY2(formatName(sourcePath).contains(QStringLiteral("mp4")),
              qPrintable(formatName(sourcePath)));
-    QVERIFY(QDir(m_dir.path()).entryList({QStringLiteral("replace-source.mp4.omacut-*.mp4")},
-                                       QDir::Files).isEmpty());
+    QVERIFY(QDir(m_dir.path()).entryList({QStringLiteral(".omacut-export-*")},
+                                       QDir::Dirs | QDir::Hidden).isEmpty());
 }
 
 void BackendTests::exportOverASourceStartsOverFromTheSavedFile() {
@@ -1575,12 +1590,13 @@ void BackendTests::failedExportPreservesExistingFile() {
     backend.exportClips(QUrl::fromLocalFile(outPath), wholeVideo(1.0));
     QTRY_COMPARE_WITH_TIMEOUT(failedSpy.count(), 1, 5000);
 
-    // The original file survives untouched, and no temp part file is left behind.
+    // The original file survives untouched, and no temporary directory is left behind.
     QFile check(outPath);
     QVERIFY(check.open(QIODevice::ReadOnly));
     QCOMPARE(check.readAll(), original);
-    QVERIFY(QDir(m_dir.path()).entryList({QStringLiteral("keep-me.mp4.omacut-*.mp4")},
-                                       QDir::Files).isEmpty());
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(QDir(m_dir.path()).entryList({QStringLiteral(".omacut-export-*")},
+                                       QDir::Dirs | QDir::Hidden).isEmpty());
 }
 
 void BackendTests::destroyingBackendMidExportStopsProcessCleanly() {
@@ -1592,7 +1608,8 @@ void BackendTests::destroyingBackendMidExportStopsProcessCleanly() {
     const QString fakeFfmpeg = pathDir.filePath(QStringLiteral("ffmpeg"));
     QFile fake(fakeFfmpeg);
     QVERIFY(fake.open(QIODevice::WriteOnly | QIODevice::Truncate));
-    fake.write(QStringLiteral("#!/bin/sh\nexec \"%1\" 30\n").arg(sleepBin).toUtf8());
+    fake.write(QStringLiteral("#!/bin/sh\nfor out do :; done\nprintf unfinished > \"$out\"\n"
+                              "exec \"%1\" 30\n").arg(sleepBin).toUtf8());
     fake.close();
     QVERIFY(fake.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner
                                 | QFileDevice::ExeOwner));
@@ -1608,12 +1625,18 @@ void BackendTests::destroyingBackendMidExportStopsProcessCleanly() {
 
     backend->exportClips(QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("aborted.mp4"))), wholeVideo(1.0));
     QVERIFY(backend->busy());
-    QTest::qWait(100);
+    const QDir outputDir(m_dir.path());
+    const QStringList exportDirs = {QStringLiteral(".omacut-export-*")};
+    const QStringList staging = outputDir.entryList(exportDirs, QDir::Dirs | QDir::Hidden);
+    QCOMPARE(staging.size(), 1);
+    const QString partial = outputDir.filePath(staging.first() + QStringLiteral("/export.mp4"));
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(partial).size() > 0, 5000);
 
     QElapsedTimer elapsed;
     elapsed.start();
     backend.reset();
     QVERIFY2(elapsed.elapsed() < 5000, qPrintable(QString::number(elapsed.elapsed())));
+    QVERIFY(outputDir.entryList(exportDirs, QDir::Dirs | QDir::Hidden).isEmpty());
 }
 
 void BackendTests::qmlDoesNotCreateAudioOutputWithoutVideo() {
