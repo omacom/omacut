@@ -104,8 +104,9 @@ void Backend::wireFilePicker() {
         else
             load(url);
     });
-    connect(m_filePicker, &FilePicker::exportSelected, this, [this](const QUrl &url, int scaleHeight) {
-        exportClips(url, m_exportDialogClips, scaleHeight);
+    connect(m_filePicker, &FilePicker::exportSelected, this,
+            [this](const QUrl &url, int scaleHeight, bool fastCut) {
+        exportClips(url, m_exportDialogClips, scaleHeight, fastCut);
     });
     connect(m_filePicker, &FilePicker::failed, this, &Backend::loadError);
 }
@@ -316,7 +317,8 @@ void Backend::exportDialog() {
 
     m_exportDialogClips = m_timeline.clips();
     const ffmpeg::VideoInfo &frame = m_videos.value(m_exportDialogClips.value(0).source).info;
-    m_filePicker->exportVideo(suggestedExportUrl(), exportHeights(frame.width, frame.height));
+    m_filePicker->exportVideo(suggestedExportUrl(), exportHeights(frame.width, frame.height),
+                              canFastCut(m_exportDialogClips));
 }
 
 void Backend::stepFrame(double t, int direction) {
@@ -489,7 +491,21 @@ QUrl Backend::suggestedExportUrl() const {
     return QUrl::fromLocalFile(target);
 }
 
-void Backend::exportClips(const QUrl &dst, const edit::Clips &clips, int scaleHeight) {
+bool Backend::canFastCut(const edit::Clips &clips) const {
+    int source = -1;
+    int valid = 0;
+    for (const edit::Clip &clip : edit::merged(clips)) {
+        if (clip.source < 0 || clip.source >= m_videos.size() || clip.out <= clip.in)
+            continue;
+        source = clip.source;
+        if (++valid > 1)
+            return false;
+    }
+    return valid == 1 && ffmpeg::canStreamCopy(m_videos[source].info);
+}
+
+void Backend::exportClips(const QUrl &dst, const edit::Clips &clips,
+                          int scaleHeight, bool fastCut) {
     if (m_videos.isEmpty() || busy())
         return;
 
@@ -540,7 +556,11 @@ void Backend::exportClips(const QUrl &dst, const edit::Clips &clips, int scaleHe
     const QString tmpPath = outPath + QStringLiteral(".omacut-part.mp4");
     QFile::remove(tmpPath);
     const ffmpeg::VideoInfo &frame = m_videos[frameSource].info;
-    const QStringList args = ffmpeg::trimArgs(segments, tmpPath, frame.width, frame.height, scaleHeight);
+    const bool useStreamCopy = fastCut && scaleHeight == 0
+        && segments.size() == 1 && ffmpeg::canStreamCopy(frame);
+    const QStringList args = useStreamCopy
+        ? ffmpeg::streamCopyArgs(segments.first(), tmpPath)
+        : ffmpeg::trimArgs(segments, tmpPath, frame.width, frame.height, scaleHeight);
 
     auto *proc = new QProcess(this);
     auto completed = std::make_shared<bool>(false);

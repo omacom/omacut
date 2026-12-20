@@ -20,6 +20,9 @@ struct VideoInfo {
     int width = 0;
     int height = 0;
     bool audio = false;
+    QString format;
+    QString videoCodec;
+    QString audioCodec;
     bool ok = false;
     QString error;
 };
@@ -72,6 +75,16 @@ struct Segment {
 // preserving the aspect ratio.
 QStringList trimArgs(const QList<Segment> &segments, const QString &dst,
                      int width, int height, int scaleHeight = 0);
+
+// Whether a single segment from `info` can be stream-copied directly into MP4
+// without re-encoding (indexed container and MP4-compatible codecs).
+bool canStreamCopy(const VideoInfo &info);
+
+// Build the ffmpeg argument list for an opt-in no-reencode stream-copy cut of a
+// single segment. The start snaps back to the preceding keyframe at or before
+// segment.start (preserving all selected footage) and stops at segment.end,
+// shifting timestamps so output starts at 0.
+QStringList streamCopyArgs(const Segment &segment, const QString &dst);
 
 // Locate a tool on PATH; returns empty string if missing.
 QString toolPath(const QString &tool);
