@@ -31,7 +31,9 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 
+#include <cmath>
 #include <cstdio>
+#include <limits>
 #include <memory>
 
 #include "backend.h"
@@ -3012,7 +3014,7 @@ void BackendTests::canStreamCopyChecksContainerAndCodecs() {
     }
     for (const QString &audio : {QStringLiteral("mp3"), QStringLiteral("opus"),
                                  QStringLiteral("ac3"), QStringLiteral("eac3"),
-                                 QStringLiteral("alac"), QStringLiteral("flac")}) {
+                                 QStringLiteral("alac")}) {
         ffmpeg::VideoInfo candidate = info;
         candidate.audioCodec = audio;
         QVERIFY2(ffmpeg::canStreamCopy(candidate), qPrintable(audio));
@@ -3048,7 +3050,8 @@ void BackendTests::canStreamCopyChecksContainerAndCodecs() {
         bad.videoCodec = video;
         QVERIFY2(!ffmpeg::canStreamCopy(bad), qPrintable(video));
     }
-    for (const QString &audio : {QStringLiteral("vorbis"), QStringLiteral("pcm_s16le"), QString()}) {
+    for (const QString &audio : {QStringLiteral("flac"), QStringLiteral("vorbis"),
+                                 QStringLiteral("pcm_s16le"), QString()}) {
         ffmpeg::VideoInfo bad = info;
         bad.audioCodec = audio;
         QVERIFY2(!ffmpeg::canStreamCopy(bad), qPrintable(audio));
@@ -3101,18 +3104,50 @@ static QList<int> videoPacketSizes(const QString &path) {
     return sizes;
 }
 
-static double streamDuration(const QString &path, const QString &selector) {
+static double streamValue(const QString &path, const QString &selector, const QString &field) {
     QProcess proc;
     proc.start(QStandardPaths::findExecutable(QStringLiteral("ffprobe")), {
         QStringLiteral("-v"), QStringLiteral("error"),
         QStringLiteral("-select_streams"), selector,
-        QStringLiteral("-show_entries"), QStringLiteral("stream=duration"),
+        QStringLiteral("-show_entries"), QStringLiteral("stream=%1").arg(field),
         QStringLiteral("-of"), QStringLiteral("default=noprint_wrappers=1:nokey=1"),
         path,
     });
     if (!proc.waitForFinished(10000) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
-        return 0.0;
-    return QString::fromUtf8(proc.readAllStandardOutput()).trimmed().toDouble();
+        return std::numeric_limits<double>::quiet_NaN();
+    bool ok = false;
+    const double value = QString::fromUtf8(proc.readAllStandardOutput()).trimmed().toDouble(&ok);
+    return ok ? value : std::numeric_limits<double>::quiet_NaN();
+}
+
+static double streamDuration(const QString &path, const QString &selector) {
+    const double value = streamValue(path, selector, QStringLiteral("duration"));
+    return std::isfinite(value) ? value : 0.0;
+}
+
+static double streamStartTime(const QString &path, const QString &selector) {
+    return streamValue(path, selector, QStringLiteral("start_time"));
+}
+
+static QList<double> videoFrameTimestamps(const QString &path) {
+    QProcess proc;
+    proc.start(QStandardPaths::findExecutable(QStringLiteral("ffprobe")), {
+        QStringLiteral("-v"), QStringLiteral("error"),
+        QStringLiteral("-select_streams"), QStringLiteral("V:0"),
+        QStringLiteral("-show_entries"), QStringLiteral("frame=best_effort_timestamp_time"),
+        QStringLiteral("-of"), QStringLiteral("csv=p=0"),
+        path,
+    });
+    if (!proc.waitForFinished(10000) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+        return {};
+    QList<double> times;
+    for (const QByteArray &line : proc.readAllStandardOutput().split('\n')) {
+        bool ok = false;
+        const double pts = line.trimmed().split(',').value(0).toDouble(&ok);
+        if (ok && std::isfinite(pts))
+            times.append(pts);
+    }
+    return times;
 }
 
 void BackendTests::exportFastCutCopiesCompatibleSingleTrimWithKeyframeSnapping() {
@@ -3197,18 +3232,19 @@ void BackendTests::exportFastCutCopiesCompatibleSingleTrimWithKeyframeSnapping()
     QVERIFY2(qAbs(intraInfo.duration - 1.5) < 0.15, qPrintable(QString::number(intraInfo.duration)));
     QCOMPARE(videoPacketSizes(intraGopOut), sourceSizes.mid(20, 15));
 
-    // B-frame GOP fixture with audio still snaps cleanly to the keyframe at 2.0s without re-encoding.
+    // B-frame GOP fixture (30fps, 2s GOP, -bf 2) with AAC audio snaps cleanly to
+    // the keyframe at 2.0s without re-encoding and keeps video and audio timing aligned.
     const QString bframePath = m_dir.filePath(QStringLiteral("fastcut-bframes.mp4"));
     {
         QProcess proc;
         proc.start(ffmpegBin, {
             QStringLiteral("-y"), QStringLiteral("-loglevel"), QStringLiteral("error"),
             QStringLiteral("-f"), QStringLiteral("lavfi"),
-            QStringLiteral("-i"), QStringLiteral("testsrc=size=64x48:rate=10:duration=6"),
+            QStringLiteral("-i"), QStringLiteral("testsrc=size=64x48:rate=30:duration=6"),
             QStringLiteral("-f"), QStringLiteral("lavfi"),
             QStringLiteral("-i"), QStringLiteral("sine=frequency=440:sample_rate=48000:duration=6"),
             QStringLiteral("-c:v"), QStringLiteral("libx264"),
-            QStringLiteral("-g"), QStringLiteral("20"), QStringLiteral("-keyint_min"), QStringLiteral("20"),
+            QStringLiteral("-g"), QStringLiteral("60"), QStringLiteral("-keyint_min"), QStringLiteral("60"),
             QStringLiteral("-sc_threshold"), QStringLiteral("0"), QStringLiteral("-bf"), QStringLiteral("2"),
             QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
             QStringLiteral("-c:a"), QStringLiteral("aac"),
@@ -3217,6 +3253,7 @@ void BackendTests::exportFastCutCopiesCompatibleSingleTrimWithKeyframeSnapping()
         QVERIFY(proc.waitForFinished(10000) && proc.exitCode() == 0);
     }
     const QList<int> bframeSourceSizes = videoPacketSizes(bframePath);
+    QCOMPARE(bframeSourceSizes.size(), 180);
     QVERIFY(backend.load(QUrl::fromLocalFile(bframePath)));
     waitForProbe(backend);
     doneSpy.clear();
@@ -3227,9 +3264,35 @@ void BackendTests::exportFastCutCopiesCompatibleSingleTrimWithKeyframeSnapping()
     const ffmpeg::VideoInfo bframeOutInfo = ffmpeg::probe(bframeOut);
     QVERIFY(bframeOutInfo.ok);
     QVERIFY(bframeOutInfo.audio);
+    QCOMPARE(bframeOutInfo.videoCodec, QStringLiteral("h264"));
+    QCOMPARE(bframeOutInfo.audioCodec, QStringLiteral("aac"));
+    QVERIFY2(qAbs(bframeOutInfo.start) < 0.05, qPrintable(QString::number(bframeOutInfo.start)));
+    QVERIFY2(qAbs(bframeOutInfo.duration - 3.3) < 0.15, qPrintable(QString::number(bframeOutInfo.duration)));
     const QList<int> bframeOutSizes = videoPacketSizes(bframeOut);
     QVERIFY(!bframeOutSizes.isEmpty());
-    QCOMPARE(bframeOutSizes.first(), bframeSourceSizes.at(20));
+    QCOMPARE(bframeOutSizes, bframeSourceSizes.mid(60, bframeOutSizes.size()));
+
+    // Displayed video frame timestamps start near 0s (offset only by B-frame
+    // reorder delay and audio packet alignment) and end at 5.3s - 2.0s (~3.3s).
+    const QList<double> bframeVideoPts = videoFrameTimestamps(bframeOut);
+    QCOMPARE(bframeVideoPts.size(), bframeOutSizes.size());
+    QVERIFY2(bframeVideoPts.first() >= 0.0 && bframeVideoPts.first() < 0.15,
+             qPrintable(QString::number(bframeVideoPts.first())));
+    const double bframeVideoSpan = bframeVideoPts.last() - bframeVideoPts.first();
+    QVERIFY2(qAbs(bframeVideoSpan - 3.3) < 0.2, qPrintable(QString::number(bframeVideoSpan)));
+    QVERIFY2(qAbs(bframeVideoPts.last() - 3.3) < 0.25, qPrintable(QString::number(bframeVideoPts.last())));
+
+    const double bframeAudioStart = streamStartTime(bframeOut, QStringLiteral("a:0"));
+    QVERIFY(std::isfinite(bframeAudioStart));
+    QVERIFY2(bframeAudioStart >= 0.0 && bframeAudioStart < 0.1,
+             qPrintable(QString::number(bframeAudioStart)));
+    const double bframeAudioDur = streamDuration(bframeOut, QStringLiteral("a:0"));
+    QVERIFY2(qAbs(bframeAudioDur - 3.3) < 0.15, qPrintable(QString::number(bframeAudioDur)));
+    QVERIFY2(qAbs(bframeAudioDur - bframeOutInfo.duration) < 0.15,
+             qPrintable(QStringLiteral("audio=%1 video=%2").arg(bframeAudioDur).arg(bframeOutInfo.duration)));
+    const double bframeAudioEndFromVideoStart = (bframeAudioStart + bframeAudioDur) - bframeVideoPts.first();
+    QVERIFY2(qAbs(bframeAudioEndFromVideoStart - 3.3) < 0.15,
+             qPrintable(QString::number(bframeAudioEndFromVideoStart)));
 
     // Compatible non-H.264 source (VP9 + Opus in WebM): fast cut copies codecs directly into MP4,
     // while default export re-encodes to H.264 + AAC with precise timing.

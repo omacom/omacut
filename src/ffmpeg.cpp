@@ -451,11 +451,11 @@ bool canStreamCopy(const VideoInfo &info) {
     if (!info.audio)
         return true;
 
+    // Exclude FLAC: FFmpeg 6/7 reject FLAC-in-MP4 without -strict -2.
     const QString audio = info.audioCodec.toLower();
     return audio == QLatin1String("aac") || audio == QLatin1String("mp3")
         || audio == QLatin1String("opus") || audio == QLatin1String("ac3")
-        || audio == QLatin1String("eac3") || audio == QLatin1String("alac")
-        || audio == QLatin1String("flac");
+        || audio == QLatin1String("eac3") || audio == QLatin1String("alac");
 }
 
 QStringList streamCopyArgs(const Segment &segment, const QString &dst) {
