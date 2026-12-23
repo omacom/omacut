@@ -238,7 +238,7 @@ void Backend::startThumbs() {
         if (worker == m_thumbWorker && revision == m_thumbRevision) {
             m_thumbWorker = nullptr;
             m_thumbWorkerDone = true;
-            if (m_thumbReadyCount >= m_thumbCount)
+            if (m_thumbReadyCount >= m_thumbAvailableCount)
                 setStatus(QString());
             else if (!m_thumbRevealTimer.isActive())
                 m_thumbRevealTimer.start();
@@ -258,7 +258,7 @@ void Backend::revealNextThumb() {
         return;
 
     m_thumbRevealTimer.stop();
-    if (m_thumbWorkerDone && m_thumbReadyCount >= m_thumbCount)
+    if (m_thumbWorkerDone)
         setStatus(QString());
 }
 
