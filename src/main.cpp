@@ -30,12 +30,11 @@ int main(int argc, char *argv[]) {
     if (!qEnvironmentVariableIsSet("QT_FFMPEG_ENCODING_HW_DEVICE_TYPES"))
         qputenv("QT_FFMPEG_ENCODING_HW_DEVICE_TYPES", "none");
 
+    // Give Qt the desktop ID at construction to skip the deferred registration
+    // that can race the portal service watcher during startup.
+    QGuiApplication::setDesktopFileName("omacut");
     QGuiApplication app(argc, argv);
     app.setApplicationName("omacut");
-
-    // Associates the window with omacut.desktop so the compositor (Wayland app_id
-    // = this name) and taskbars pick up our installed icon.
-    app.setDesktopFileName("omacut");
     app.setWindowIcon(QIcon::fromTheme("omacut"));
 
     // Modern, themeable controls (the same family Quickshell builds on).
