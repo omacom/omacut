@@ -44,6 +44,9 @@ ApplicationWindow {
     Material.theme: Material.Dark
     Material.accent: win.accent
     color: "#0e0e10"
+    // Omarchy's font, at the size Material gives controls, scaled with Omarchy's text size.
+    font.family: theme.fontFamily
+    font.pixelSize: Math.round(14 * theme.textScale)
 
     function fileName(url) {
         var s = url.toString();
@@ -811,7 +814,7 @@ ApplicationWindow {
                 // Material.roundedScale isn't inherited, so the control sets it itself.
                 Material.roundedScale: theme.radius
                 focusPolicy: Qt.NoFocus
-                font.pixelSize: 18
+                font.pixelSize: Math.round(18 * theme.textScale)
                 Material.foreground: win.accentForeground
                 HoverHandler {
                     cursorShape: Qt.PointingHandCursor
@@ -837,8 +840,7 @@ ApplicationWindow {
                 textFormat: Text.PlainText
                 text: win.noticeText
                 color: win.accent
-                font.pixelSize: 13
-                font.family: "monospace"
+                font.pixelSize: Math.round(13 * theme.textScale)
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
             }
@@ -911,8 +913,7 @@ ApplicationWindow {
                 textFormat: Text.PlainText
                 text: win.statusText
                 color: win.noticeText !== "" ? win.accent : "#b8b8bc"
-                font.pixelSize: 13
-                font.family: "monospace"
+                font.pixelSize: Math.round(13 * theme.textScale)
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideMiddle
@@ -925,8 +926,7 @@ ApplicationWindow {
                 text: Format.fmt(editBar.playheadSec) + " (" + Format.fmt(win.timeline.duration) + ")"
                     + (editBar.zoomed ? " · <font color=\"" + win.accent + "\">" + qsTr("zoomed") + "</font>" : "")
                 color: "#d6d6da"
-                font.pixelSize: 13
-                font.family: "monospace"
+                font.pixelSize: Math.round(13 * theme.textScale)
             }
         }
     }
@@ -963,7 +963,7 @@ ApplicationWindow {
             Label {
                 anchors.centerIn: parent
                 text: win.hasVideo ? qsTr("Drop to add to the edit") : qsTr("Drop a video to open it")
-                font.pixelSize: 20
+                font.pixelSize: Math.round(20 * theme.textScale)
                 color: win.accent
             }
         }
@@ -985,6 +985,7 @@ ApplicationWindow {
             anchors.centerIn: parent
             text: "?"
             color: helpHover.hovered ? "white" : "#7a7a80"
+            font.family: theme.fontFamily
             font.pixelSize: 14
             font.weight: Font.DemiBold
         }
@@ -1014,6 +1015,8 @@ ApplicationWindow {
             anchors.centerIn: parent
             width: helpColumn.width + 56
             height: helpColumn.height + 48
+            // Shrunk to fit when a large Omarchy text size makes it bigger than the window.
+            scale: Math.min(1, (parent.width - 32) / width, (parent.height - 32) / height)
 
             Column {
                 id: helpColumn
@@ -1023,7 +1026,7 @@ ApplicationWindow {
                 Label {
                     text: qsTr("Keyboard shortcuts")
                     color: "white"
-                    font.pixelSize: 16
+                    font.pixelSize: Math.round(16 * theme.textScale)
                     font.weight: Font.DemiBold
                     bottomPadding: 8
                 }
@@ -1053,17 +1056,16 @@ ApplicationWindow {
                     delegate: Row {
                         spacing: 18
                         Label {
-                            width: 110
+                            width: Math.round(110 * theme.textScale)
                             horizontalAlignment: Text.AlignRight
                             text: modelData.keys
                             color: win.accent
-                            font.pixelSize: 13
-                            font.family: "monospace"
+                            font.pixelSize: Math.round(13 * theme.textScale)
                         }
                         Label {
                             text: modelData.action
                             color: "#d6d6da"
-                            font.pixelSize: 13
+                            font.pixelSize: Math.round(13 * theme.textScale)
                         }
                     }
                 }

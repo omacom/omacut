@@ -30,6 +30,10 @@ int main(int argc, char *argv[]) {
     if (!qEnvironmentVariableIsSet("QT_FFMPEG_ENCODING_HW_DEVICE_TYPES"))
         qputenv("QT_FFMPEG_ENCODING_HW_DEVICE_TYPES", "none");
 
+    // Omacut sets its own style, fonts and colors; the session's platform theme
+    // (qtengine on Omarchy) would only add KF6 libraries and a portal read.
+    qputenv("QT_QPA_PLATFORMTHEME", "generic");
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("omacut");
 

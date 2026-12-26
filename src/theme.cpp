@@ -4,11 +4,16 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QRegularExpression>
 #include <QTextStream>
+#include <algorithm>
 #include <cmath>
+#include <fontconfig/fontconfig.h>
 
 namespace {
 const QString kDefaultAccent = QStringLiteral("#FFD60A");
@@ -17,6 +22,13 @@ const QString kDefaultAccent = QStringLiteral("#FFD60A");
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
     : QObject(parent),
       m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+    // `omarchy display text size` and `omarchy font set` write these; tests
+    // keep theirs in the theme directory.
+    const QString config = directory.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+                                               : directory;
+    m_shellConfig = config + "/omarchy/shell.toml";
+    m_fontConfig = config + "/fontconfig/fonts.conf";
+    m_fontConfigTime = QFileInfo(m_fontConfig).lastModified();
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -103,6 +115,45 @@ QString Theme::readAccent(const QString &path) {
     return kDefaultAccent;
 }
 
+// Loaded afresh, since Qt's copy of fontconfig's configuration is from launch.
+QString Theme::resolveFamily(const QString &family) {
+    QString resolved = family;
+    FcConfig *config = FcInitLoadConfigAndFonts();
+    FcPattern *pattern = FcNameParse(reinterpret_cast<const FcChar8 *>(family.toUtf8().constData()));
+    if (config && pattern) {
+        FcConfigSubstitute(config, pattern, FcMatchPattern);
+        FcDefaultSubstitute(pattern);
+        FcResult result;
+        if (FcPattern *match = FcFontMatch(config, pattern, &result)) {
+            FcChar8 *name = nullptr;
+            if (FcPatternGetString(match, FC_FAMILY, 0, &name) == FcResultMatch)
+                resolved = QString::fromUtf8(reinterpret_cast<const char *>(name));
+            FcPatternDestroy(match);
+        }
+    }
+    if (pattern)
+        FcPatternDestroy(pattern);
+    if (config)
+        FcConfigDestroy(config);
+    return resolved;
+}
+
+int Theme::readBaseSize(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return 0;
+    bool inFont = false;
+    static const QRegularExpression section(R"re(^\s*\[([^\]]*)\])re");
+    static const QRegularExpression baseSize(R"re(^\s*base-size\s*=\s*([0-9]+))re");
+    for (const QString &line : QString::fromUtf8(file.readAll()).split('\n')) {
+        if (const auto match = section.match(line); match.hasMatch())
+            inFont = match.captured(1).trimmed() == "font";
+        else if (const auto match = baseSize.match(line); inFont && match.hasMatch())
+            return match.captured(1).toInt();
+    }
+    return 0;
+}
+
 // Black or white, whichever reads on the accent (WCAG relative luminance).
 QString Theme::accentForeground() const {
     const QColor c = QColor::fromString(m_accent);
@@ -120,19 +171,45 @@ void Theme::reload() {
     // A theme switch replaces symlinks and files, so watch the parents too and
     // re-arm after every change. Watching the nearest existing ancestor means
     // installing Omarchy later works without restarting the app.
-    QString ancestor = m_directory;
-    while (!QFileInfo::exists(ancestor) && ancestor != "/")
-        ancestor = QFileInfo(ancestor).absolutePath();
+    const auto nearest = [](QString path) {
+        while (!QFileInfo::exists(path) && path != "/")
+            path = QFileInfo(path).absolutePath();
+        return path;
+    };
+    const QString ancestor = nearest(m_directory);
     QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
-                           m_directory + "/theme", m_directory + "/theme/colors.toml"};
+                           m_directory + "/theme", m_directory + "/theme/colors.toml", m_directory + "/theme/shell.toml",
+                           nearest(QFileInfo(m_shellConfig).absolutePath()), m_shellConfig,
+                           nearest(QFileInfo(m_fontConfig).absolutePath()), m_fontConfig};
     candidates.removeDuplicates();
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))
             m_watcher.addPath(path);
 
+    // omarchy-font-set points monospace at the font picked in Omarchy's menu. Qt's
+    // own fontconfig, read at launch, resolves it until fonts.conf changes.
+    const QDateTime fontConfigTime = QFileInfo(m_fontConfig).lastModified();
+    const QString family = fontConfigTime == m_fontConfigTime ? m_fontFamily : resolveFamily("monospace");
+    m_fontConfigTime = fontConfigTime;
+    // Anything that sets no font of its own, such as a tooltip first shown after a
+    // change, takes the user's font rather than Qt's default.
+    if (QGuiApplication::font().family() != family) {
+        QFont font(family);
+        font.setStyleHint(QFont::Monospace);
+        QGuiApplication::setFont(font);
+    }
+    // The user's text size wins, then the theme's, as the Omarchy shell resolves it.
+    int textSize = readBaseSize(m_shellConfig);
+    if (textSize <= 0)
+        textSize = readBaseSize(m_directory + "/theme/shell.toml");
+    // Bounded as Folio bounds it, so a hand-edited size cannot burst the fixed-height bars.
+    const qreal textScale = textSize > 0 ? std::clamp(textSize / 12.0, 0.75, 2.0) : 1;
+
     const auto accent = readAccent(m_directory + "/theme/colors.toml");
-    if (accent != m_accent) {
+    if (accent != m_accent || family != m_fontFamily || textScale != m_textScale) {
         m_accent = accent;
+        m_fontFamily = family;
+        m_textScale = textScale;
         emit changed();
     }
 }

@@ -52,14 +52,14 @@ Rectangle {
             Label {
                 text: dialog.title
                 color: "white"
-                font.pixelSize: 16
+                font.pixelSize: Math.round(16 * theme.textScale)
                 font.weight: Font.DemiBold
             }
             Label {
                 width: Math.min(implicitWidth, dialog.width - 160)
                 text: dialog.message
                 color: "#d6d6da"
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * theme.textScale)
                 wrapMode: Text.WordWrap
                 bottomPadding: 12
             }
