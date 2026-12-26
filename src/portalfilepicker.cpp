@@ -185,7 +185,8 @@ void PortalFilePicker::openVideo() {
     requestFile(QStringLiteral("OpenFile"), tr("Open Video File"), options, Action::Open);
 }
 
-void PortalFilePicker::exportVideo(const QUrl &suggestedUrl, const QList<int> &scaleHeights) {
+void PortalFilePicker::exportVideo(const QUrl &suggestedUrl, const QList<int> &scaleHeights,
+                                   bool fastCutAvailable) {
     const QFileInfo target(suggestedUrl.toLocalFile());
 
     QVariantMap options;
@@ -196,10 +197,13 @@ void PortalFilePicker::exportVideo(const QUrl &suggestedUrl, const QList<int> &s
     options.insert(QStringLiteral("filters"), QVariant::fromValue(mp4Filters()));
     options.insert(QStringLiteral("current_filter"), QVariant::fromValue(mp4Filter()));
 
-    // A "Quality" combo in the save dialog, only when there's a real downscale
-    // to offer — sources at or below 720p just export as they are.
-    if (!scaleHeights.isEmpty()) {
+    // A "Quality" combo in the save dialog whenever there is an alternative to
+    // the default precise "Original" re-encode: opt-in keyframe stream-copy
+    // and/or downscales. "original" stays initial so default exports re-encode.
+    if (!scaleHeights.isEmpty() || fastCutAvailable) {
         PortalChoiceOptions qualities = {{QStringLiteral("original"), tr("Original")}};
+        if (fastCutAvailable)
+            qualities.append({QStringLiteral("fast_cut"), tr("Fast cut (no re-encode, keyframe)")});
         for (const int height : scaleHeights)
             qualities.append({QString::number(height), QStringLiteral("%1p").arg(height)});
         options.insert(QStringLiteral("choices"),
@@ -326,9 +330,11 @@ void PortalFilePicker::handleResponse(uint response, const QVariantMap &results)
     if (action != Action::Export)
         return;
 
-    // The chosen quality rides along in the response: [("quality", "1080")],
-    // with "original" (or no choices at all) meaning no downscale.
+    // The chosen quality rides along in the response: [("quality", "1080")] or
+    // [("quality", "fast_cut")], with "original" (or no choices at all) meaning
+    // the default precise re-encode at original size.
     int scaleHeight = 0;
+    bool fastCut = false;
     const QVariant choicesVar = results.value(QStringLiteral("choices"));
     if (choicesVar.canConvert<QDBusArgument>()) {
         const QDBusArgument arg = choicesVar.value<QDBusArgument>();
@@ -339,12 +345,19 @@ void PortalFilePicker::handleResponse(uint response, const QVariantMap &results)
             arg.beginStructure();
             arg >> id >> value;
             arg.endStructure();
-            if (id == QStringLiteral("quality"))
-                scaleHeight = value.toInt();  // "original" parses to 0
+            if (id == QStringLiteral("quality")) {
+                if (value == QStringLiteral("fast_cut")) {
+                    fastCut = true;
+                    scaleHeight = 0;
+                } else {
+                    fastCut = false;
+                    scaleHeight = value.toInt();  // "original" parses to 0
+                }
+            }
         }
         arg.endArray();
     }
-    emit exportSelected(url, scaleHeight);
+    emit exportSelected(url, scaleHeight, fastCut);
 }
 
 void PortalFilePicker::clearPending() {

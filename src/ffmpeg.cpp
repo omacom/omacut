@@ -139,6 +139,7 @@ VideoInfo probe(const QString &path) {
     const QJsonDocument doc = QJsonDocument::fromJson(proc.readAllStandardOutput());
     const QJsonObject root = doc.object();
     QJsonObject stream;
+    QJsonObject audioStream;
     for (const QJsonValue &value : root.value("streams").toArray()) {
         const QJsonObject candidate = value.toObject();
         const QString type = candidate.value("codec_type").toString();
@@ -146,13 +147,18 @@ VideoInfo probe(const QString &path) {
         if (type == "video" && stream.isEmpty()
                 && candidate.value("disposition").toObject().value("attached_pic").toInt() != 1)
             stream = candidate;
-        else if (type == "audio")
-            info.audio = true;
+        else if (type == "audio" && audioStream.isEmpty())
+            audioStream = candidate;
     }
+    info.audio = !audioStream.isEmpty();
     if (stream.isEmpty()) {
         info.error = QCoreApplication::translate("ffmpeg", "No video stream found in this file.");
         return info;
     }
+
+    info.format = root.value("format").toObject().value("format_name").toString();
+    info.videoCodec = stream.value("codec_name").toString();
+    info.audioCodec = audioStream.value("codec_name").toString();
 
     info.width = stream.value("width").toInt();
     info.height = stream.value("height").toInt();
@@ -413,6 +419,67 @@ QStringList trimArgs(const QList<Segment> &segments, const QString &dst,
     // playable everywhere.
     args << "-c:v" << "libx264" << "-pix_fmt" << "yuv420p"
          << "-preset" << "veryfast" << "-crf" << "18"
+         << "-movflags" << "+faststart"
+         << dst;
+    return args;
+}
+
+bool canStreamCopy(const VideoInfo &info) {
+    if (!info.ok)
+        return false;
+
+    // Require an indexed container so fast input seeking reliably lands on the
+    // preceding keyframe rather than mid-stream (as in MPEG-TS).
+    bool containerOk = false;
+    for (const QString &name : info.format.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString lowered = name.trimmed().toLower();
+        if (lowered == QLatin1String("mp4") || lowered == QLatin1String("mov")
+            || lowered == QLatin1String("matroska") || lowered == QLatin1String("webm")) {
+            containerOk = true;
+            break;
+        }
+    }
+    if (!containerOk)
+        return false;
+
+    const QString video = info.videoCodec.toLower();
+    if (video != QLatin1String("h264") && video != QLatin1String("hevc")
+        && video != QLatin1String("av1") && video != QLatin1String("vp9")
+        && video != QLatin1String("mpeg4"))
+        return false;
+
+    if (!info.audio)
+        return true;
+
+    // Exclude FLAC: FFmpeg 6/7 reject FLAC-in-MP4 without -strict -2.
+    const QString audio = info.audioCodec.toLower();
+    return audio == QLatin1String("aac") || audio == QLatin1String("mp3")
+        || audio == QLatin1String("opus") || audio == QLatin1String("ac3")
+        || audio == QLatin1String("eac3") || audio == QLatin1String("alac");
+}
+
+QStringList streamCopyArgs(const Segment &segment, const QString &dst,
+                           const QString &videoCodec) {
+    const double start = qMax(segment.start, 0.0);
+    const double end = qMax(segment.end, start);
+    // Input -ss snaps back to the preceding keyframe; input -to stops at the
+    // requested trim end even after the start snaps earlier, so the tail is not
+    // cut short. -avoid_negative_ts make_zero shifts copied timestamps to 0.
+    QStringList args = {
+        "-y", "-loglevel", "error", "-progress", "pipe:1",
+        "-ss", QString::number(start, 'f', 3),
+        "-to", QString::number(end, 'f', 3),
+        "-i", segment.path,
+        "-map", "0:V:0",
+    };
+    if (segment.audio)
+        args << "-map" << "0:a:0";
+    args << "-c" << "copy";
+    // Tag HEVC as hvc1 so Apple players (QuickTime, Safari, iOS) accept the
+    // MP4 when stream-copying from MKV or hev1-tagged sources.
+    if (videoCodec.compare(QLatin1String("hevc"), Qt::CaseInsensitive) == 0)
+        args << "-tag:v" << "hvc1";
+    args << "-avoid_negative_ts" << "make_zero"
          << "-movflags" << "+faststart"
          << dst;
     return args;

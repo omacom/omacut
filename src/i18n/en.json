@@ -26,6 +26,7 @@
   "Export failed: %1": "Export failed: %1",
   "Exporting": "Exporting",
   "Exporting %1%": "Exporting %1%",
+  "Fast cut (no re-encode, keyframe)": "Fast cut (no re-encode, keyframe)",
   "ffmpeg failed.": "ffmpeg failed.",
   "ffmpeg is not installed.": "ffmpeg is not installed.",
   "ffmpeg trim failed.": "ffmpeg trim failed.",

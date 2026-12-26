@@ -70,9 +70,15 @@ public:
     // Resolve the adjacent displayed frame without blocking the UI.
     Q_INVOKABLE void stepFrame(double t, int direction);
 
+    // Whether clips form a single contiguous stretch whose source can be
+    // stream-copied into MP4 without re-encoding.
+    bool canFastCut(const edit::Clips &clips) const;
+
     // Write the clips to dst. A non-zero scaleHeight downscales the shorter
-    // side to that size.
-    void exportClips(const QUrl &dst, const edit::Clips &clips, int scaleHeight = 0);
+    // side to that size. When fastCut is true and the edit is a compatible
+    // single trim at original size, copies streams without re-encoding.
+    void exportClips(const QUrl &dst, const edit::Clips &clips,
+                     int scaleHeight = 0, bool fastCut = false);
 
     // The downscale heights worth offering for a source: only ones strictly
     // below the source's shorter side, so exports never upscale.

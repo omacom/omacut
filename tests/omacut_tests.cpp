@@ -1,8 +1,10 @@
 #include <QtTest>
 
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusContext>
 #include <QDBusMessage>
+#include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDir>
 #include <QDragEnterEvent>
@@ -29,7 +31,9 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 
+#include <cmath>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <sys/stat.h>
 
@@ -55,6 +59,28 @@ public slots:
     }
 };
 
+struct TestPortalChoice {
+    QString id;
+    QString value;
+};
+using TestPortalChoices = QList<TestPortalChoice>;
+Q_DECLARE_METATYPE(TestPortalChoice)
+Q_DECLARE_METATYPE(TestPortalChoices)
+
+static QDBusArgument &operator<<(QDBusArgument &argument, const TestPortalChoice &choice) {
+    argument.beginStructure();
+    argument << choice.id << choice.value;
+    argument.endStructure();
+    return argument;
+}
+
+static const QDBusArgument &operator>>(const QDBusArgument &argument, TestPortalChoice &choice) {
+    argument.beginStructure();
+    argument >> choice.id >> choice.value;
+    argument.endStructure();
+    return argument;
+}
+
 // A fake org.freedesktop.portal.Desktop whose FileChooser hands back a
 // request path and then never answers, like a portal that died mid-dialog.
 class FakePortalService : public QObject, protected QDBusContext {
@@ -63,12 +89,16 @@ class FakePortalService : public QObject, protected QDBusContext {
 
 public:
     int openCalls = 0;
+    int saveCalls = 0;
     int closeCalls = 0;
     QString currentPath;
+    QVariantMap lastSaveOptions;
 
-    void respondWith(const QString &uri) {
+    void respondWith(const QString &uri, const TestPortalChoices &choices = {}) {
         QVariantMap results;
         results.insert(QStringLiteral("uris"), QStringList{uri});
+        if (!choices.isEmpty())
+            results.insert(QStringLiteral("choices"), QVariant::fromValue(choices));
         QDBusMessage msg = QDBusMessage::createSignal(
             currentPath, QStringLiteral("org.freedesktop.portal.Request"),
             QStringLiteral("Response"));
@@ -79,6 +109,17 @@ public:
 public slots:
     QDBusObjectPath OpenFile(const QString &, const QString &, const QVariantMap &options) {
         ++openCalls;
+        return registerRequest(options);
+    }
+
+    QDBusObjectPath SaveFile(const QString &, const QString &, const QVariantMap &options) {
+        ++saveCalls;
+        lastSaveOptions = options;
+        return registerRequest(options);
+    }
+
+private:
+    QDBusObjectPath registerRequest(const QVariantMap &options) {
         const QString token = options.value(QStringLiteral("handle_token")).toString();
         QString sender = message().service().mid(1);
         sender.replace(QLatin1Char('.'), QLatin1Char('_'));
@@ -101,13 +142,16 @@ public:
     int exportCount = 0;
     QUrl lastSuggestedUrl;
     QList<int> lastScaleHeights;
+    bool lastFastCutAvailable = false;
 
     void openVideo() override { ++openCount; }
 
-    void exportVideo(const QUrl &suggestedUrl, const QList<int> &scaleHeights) override {
+    void exportVideo(const QUrl &suggestedUrl, const QList<int> &scaleHeights,
+                     bool fastCutAvailable = false) override {
         ++exportCount;
         lastSuggestedUrl = suggestedUrl;
         lastScaleHeights = scaleHeights;
+        lastFastCutAvailable = fastCutAvailable;
     }
 };
 
@@ -405,6 +449,10 @@ private slots:
     void trimArgsConcatenateTheRanges();
     void trimArgsFitDifferentVideosTogether();
     void trimArgsScaleTheShorterSide();
+    void canStreamCopyChecksContainerAndCodecs();
+    void streamCopyArgsSnapStartAndPreserveAudio();
+    void exportFastCutCopiesCompatibleSingleTrimWithKeyframeSnapping();
+    void exportFastCutPreservesPreciseReencodeForIncompatibleEdits();
     void exportHeightsNeverUpscale();
     void thumbnailPastTheLastFrameShowsTheLastOne();
     void themeAccentReadsOmarchyColors();
@@ -3085,6 +3133,531 @@ void BackendTests::trimArgsScaleTheShorterSide() {
                             "[joined]scale='if(gt(iw,ih),-2,1080)':'if(gt(iw,ih),1080,-2)'[v]"));
 }
 
+void BackendTests::canStreamCopyChecksContainerAndCodecs() {
+    ffmpeg::VideoInfo info;
+    info.ok = true;
+    info.format = QStringLiteral("mov,mp4,m4a,3gp,3g2,mj2");
+    info.videoCodec = QStringLiteral("h264");
+    info.audio = true;
+    info.audioCodec = QStringLiteral("aac");
+    QVERIFY(ffmpeg::canStreamCopy(info));
+
+    // Compatible containers and codecs (including silent clips and MKV/WebM).
+    for (const QString &video : {QStringLiteral("hevc"), QStringLiteral("av1"),
+                                 QStringLiteral("vp9"), QStringLiteral("mpeg4")}) {
+        ffmpeg::VideoInfo candidate = info;
+        candidate.videoCodec = video;
+        QVERIFY2(ffmpeg::canStreamCopy(candidate), qPrintable(video));
+    }
+    for (const QString &audio : {QStringLiteral("mp3"), QStringLiteral("opus"),
+                                 QStringLiteral("ac3"), QStringLiteral("eac3"),
+                                 QStringLiteral("alac")}) {
+        ffmpeg::VideoInfo candidate = info;
+        candidate.audioCodec = audio;
+        QVERIFY2(ffmpeg::canStreamCopy(candidate), qPrintable(audio));
+    }
+    {
+        ffmpeg::VideoInfo webm = info;
+        webm.format = QStringLiteral("matroska,webm");
+        webm.videoCodec = QStringLiteral("vp9");
+        webm.audioCodec = QStringLiteral("opus");
+        QVERIFY(ffmpeg::canStreamCopy(webm));
+    }
+    {
+        ffmpeg::VideoInfo silent = info;
+        silent.audio = false;
+        silent.audioCodec.clear();
+        QVERIFY(ffmpeg::canStreamCopy(silent));
+    }
+
+    // Reject unprobed files, indexless containers, and non-MP4 codecs.
+    {
+        ffmpeg::VideoInfo bad = info;
+        bad.ok = false;
+        QVERIFY(!ffmpeg::canStreamCopy(bad));
+    }
+    for (const QString &format : {QStringLiteral("mpegts"), QStringLiteral("avi"), QString()}) {
+        ffmpeg::VideoInfo bad = info;
+        bad.format = format;
+        QVERIFY2(!ffmpeg::canStreamCopy(bad), qPrintable(format));
+    }
+    for (const QString &video : {QStringLiteral("vp8"), QStringLiteral("theora"),
+                                 QStringLiteral("prores"), QString()}) {
+        ffmpeg::VideoInfo bad = info;
+        bad.videoCodec = video;
+        QVERIFY2(!ffmpeg::canStreamCopy(bad), qPrintable(video));
+    }
+    for (const QString &audio : {QStringLiteral("flac"), QStringLiteral("vorbis"),
+                                 QStringLiteral("pcm_s16le"), QString()}) {
+        ffmpeg::VideoInfo bad = info;
+        bad.audioCodec = audio;
+        QVERIFY2(!ffmpeg::canStreamCopy(bad), qPrintable(audio));
+    }
+}
+
+void BackendTests::streamCopyArgsSnapStartAndPreserveAudio() {
+    const QStringList withAudio = ffmpeg::streamCopyArgs(
+        {QStringLiteral("in.mp4"), 2.7, 5.3, true}, QStringLiteral("out.mp4"));
+    QVERIFY(!withAudio.contains(QStringLiteral("libx264")));
+    QVERIFY(!withAudio.contains(QStringLiteral("-filter_complex")));
+    QVERIFY(!withAudio.contains(QStringLiteral("aac")));
+    QVERIFY(withAudio.contains(QStringLiteral("+faststart")));
+
+    const int seekAt = withAudio.indexOf(QStringLiteral("-ss"));
+    QCOMPARE(withAudio.mid(seekAt, 6), (QStringList{"-ss", "2.700", "-to", "5.300", "-i", "in.mp4"}));
+    QVERIFY(withAudio.contains(QStringLiteral("0:V:0")));
+    QVERIFY(withAudio.contains(QStringLiteral("0:a:0")));
+    const int copyAt = withAudio.indexOf(QStringLiteral("-c"));
+    QCOMPARE(withAudio.value(copyAt + 1), QStringLiteral("copy"));
+    const int negAt = withAudio.indexOf(QStringLiteral("-avoid_negative_ts"));
+    QCOMPARE(withAudio.value(negAt + 1), QStringLiteral("make_zero"));
+    const int progressAt = withAudio.indexOf(QStringLiteral("-progress"));
+    QCOMPARE(withAudio.value(progressAt + 1), QStringLiteral("pipe:1"));
+    QVERIFY(!withAudio.contains(QStringLiteral("-tag:v")));
+
+    const QStringList silent = ffmpeg::streamCopyArgs(
+        {QStringLiteral("in.mp4"), 1.0, 2.0, false}, QStringLiteral("out.mp4"));
+    QVERIFY(silent.contains(QStringLiteral("0:V:0")));
+    QVERIFY(!silent.contains(QStringLiteral("0:a:0")));
+
+    // HEVC streams need the hvc1 tag for Apple QuickTime/Safari/iOS playback.
+    for (const QString &codec : {QStringLiteral("hevc"), QStringLiteral("HEVC")}) {
+        const QStringList hevc = ffmpeg::streamCopyArgs(
+            {QStringLiteral("in.mkv"), 1.0, 2.0, true}, QStringLiteral("out.mp4"), codec);
+        const int tagAt = hevc.indexOf(QStringLiteral("-tag:v"));
+        QVERIFY2(tagAt >= 0, qPrintable(codec));
+        QCOMPARE(hevc.value(tagAt + 1), QStringLiteral("hvc1"));
+    }
+    for (const QString &codec : {QStringLiteral("h264"), QStringLiteral("vp9"),
+                                 QStringLiteral("av1"), QStringLiteral("mpeg4")}) {
+        const QStringList nonHevc = ffmpeg::streamCopyArgs(
+            {QStringLiteral("in.mp4"), 1.0, 2.0, true}, QStringLiteral("out.mp4"), codec);
+        QVERIFY2(!nonHevc.contains(QStringLiteral("-tag:v")), qPrintable(codec));
+    }
+}
+
+static QList<int> videoPacketSizes(const QString &path) {
+    QProcess proc;
+    proc.start(QStandardPaths::findExecutable(QStringLiteral("ffprobe")), {
+        QStringLiteral("-v"), QStringLiteral("error"),
+        QStringLiteral("-select_streams"), QStringLiteral("V:0"),
+        QStringLiteral("-show_entries"), QStringLiteral("packet=size"),
+        QStringLiteral("-of"), QStringLiteral("csv=p=0"),
+        path,
+    });
+    if (!proc.waitForFinished(10000) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+        return {};
+    QList<int> sizes;
+    for (const QByteArray &line : proc.readAllStandardOutput().split('\n')) {
+        bool ok = false;
+        const int size = line.trimmed().split(',').value(0).toInt(&ok);
+        if (ok)
+            sizes.append(size);
+    }
+    return sizes;
+}
+
+static double streamValue(const QString &path, const QString &selector, const QString &field) {
+    QProcess proc;
+    proc.start(QStandardPaths::findExecutable(QStringLiteral("ffprobe")), {
+        QStringLiteral("-v"), QStringLiteral("error"),
+        QStringLiteral("-select_streams"), selector,
+        QStringLiteral("-show_entries"), QStringLiteral("stream=%1").arg(field),
+        QStringLiteral("-of"), QStringLiteral("default=noprint_wrappers=1:nokey=1"),
+        path,
+    });
+    if (!proc.waitForFinished(10000) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+        return std::numeric_limits<double>::quiet_NaN();
+    bool ok = false;
+    const double value = QString::fromUtf8(proc.readAllStandardOutput()).trimmed().toDouble(&ok);
+    return ok ? value : std::numeric_limits<double>::quiet_NaN();
+}
+
+static double streamDuration(const QString &path, const QString &selector) {
+    const double value = streamValue(path, selector, QStringLiteral("duration"));
+    return std::isfinite(value) ? value : 0.0;
+}
+
+static double streamStartTime(const QString &path, const QString &selector) {
+    return streamValue(path, selector, QStringLiteral("start_time"));
+}
+
+static QList<double> videoFrameTimestamps(const QString &path) {
+    QProcess proc;
+    proc.start(QStandardPaths::findExecutable(QStringLiteral("ffprobe")), {
+        QStringLiteral("-v"), QStringLiteral("error"),
+        QStringLiteral("-select_streams"), QStringLiteral("V:0"),
+        QStringLiteral("-show_entries"), QStringLiteral("frame=best_effort_timestamp_time"),
+        QStringLiteral("-of"), QStringLiteral("csv=p=0"),
+        path,
+    });
+    if (!proc.waitForFinished(10000) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+        return {};
+    QList<double> times;
+    for (const QByteArray &line : proc.readAllStandardOutput().split('\n')) {
+        bool ok = false;
+        const double pts = line.trimmed().split(',').value(0).toDouble(&ok);
+        if (ok && std::isfinite(pts))
+            times.append(pts);
+    }
+    return times;
+}
+
+void BackendTests::exportFastCutCopiesCompatibleSingleTrimWithKeyframeSnapping() {
+    const QString ffmpegBin = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    QVERIFY(!ffmpegBin.isEmpty());
+
+    // 6s at 10fps, fixed 2s GOP (keyframes at 0.0, 2.0, 4.0) with AAC audio.
+    const QString gopPath = m_dir.filePath(QStringLiteral("fastcut-gop.mp4"));
+    {
+        QProcess proc;
+        proc.start(ffmpegBin, {
+            QStringLiteral("-y"), QStringLiteral("-loglevel"), QStringLiteral("error"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("testsrc=size=64x48:rate=10:duration=6"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("sine=frequency=440:sample_rate=48000:duration=6"),
+            QStringLiteral("-c:v"), QStringLiteral("libx264"),
+            QStringLiteral("-g"), QStringLiteral("20"), QStringLiteral("-keyint_min"), QStringLiteral("20"),
+            QStringLiteral("-sc_threshold"), QStringLiteral("0"), QStringLiteral("-bf"), QStringLiteral("0"),
+            QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+            QStringLiteral("-c:a"), QStringLiteral("aac"),
+            gopPath,
+        });
+        QVERIFY(proc.waitForFinished(10000) && proc.exitCode() == 0);
+    }
+    const QList<int> sourceSizes = videoPacketSizes(gopPath);
+    QCOMPARE(sourceSizes.size(), 60);
+
+    ThumbProvider provider;
+    auto *picker = new FakeFilePicker;
+    Backend backend(&provider, picker);
+    QSignalSpy doneSpy(&backend, &Backend::exportDone);
+    QSignalSpy failedSpy(&backend, &Backend::exportFailed);
+
+    QVERIFY(backend.load(QUrl::fromLocalFile(gopPath)));
+    waitForProbe(backend);
+
+    // Single trim between keyframes: [2.7, 5.3] (2.6s requested; preceding keyframe is 2.0s).
+    backend.timeline()->setClip(0, 2.7, 5.3);
+    backend.exportDialog();
+    QVERIFY(picker->lastFastCutAvailable);
+
+    // Default export (fastCut = false) preserves frame-accurate re-encoding (~2.6s).
+    const QString preciseOut = m_dir.filePath(QStringLiteral("fastcut-precise.mp4"));
+    emit picker->exportSelected(QUrl::fromLocalFile(preciseOut), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    const ffmpeg::VideoInfo preciseInfo = ffmpeg::probe(preciseOut);
+    QVERIFY(preciseInfo.ok);
+    QVERIFY(preciseInfo.audio);
+    QVERIFY2(qAbs(preciseInfo.duration - 2.6) < 0.15, qPrintable(QString::number(preciseInfo.duration)));
+
+    // Opt-in fast cut snaps the start back to keyframe 2.0s and stops at 5.3s (~3.3s),
+    // copying video packets verbatim without re-encoding and keeping audio in sync.
+    doneSpy.clear();
+    const QString fastOut = m_dir.filePath(QStringLiteral("fastcut-copy.mp4"));
+    backend.exportDialog();
+    emit picker->exportSelected(QUrl::fromLocalFile(fastOut), 0, true);
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    const ffmpeg::VideoInfo fastInfo = ffmpeg::probe(fastOut);
+    QVERIFY(fastInfo.ok);
+    QVERIFY(fastInfo.audio);
+    QCOMPARE(fastInfo.videoCodec, QStringLiteral("h264"));
+    QCOMPARE(fastInfo.audioCodec, QStringLiteral("aac"));
+    QVERIFY2(qAbs(fastInfo.duration - 3.3) < 0.15, qPrintable(QString::number(fastInfo.duration)));
+    const double audioDur = streamDuration(fastOut, QStringLiteral("a:0"));
+    QVERIFY2(qAbs(audioDur - 3.3) < 0.15, qPrintable(QString::number(audioDur)));
+    const QList<int> fastSizes = videoPacketSizes(fastOut);
+    QCOMPARE(fastSizes, sourceSizes.mid(20, fastSizes.size()));
+    QCOMPARE(fastSizes.size(), 33);
+
+    // Trim entirely inside one GOP [2.7, 3.5] snaps start back to 2.0s (~1.5s, never empty).
+    doneSpy.clear();
+    const QString intraGopOut = m_dir.filePath(QStringLiteral("fastcut-intragop.mp4"));
+    backend.exportClips(QUrl::fromLocalFile(intraGopOut), {{0, 2.7, 3.5}}, 0, true);
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    const ffmpeg::VideoInfo intraInfo = ffmpeg::probe(intraGopOut);
+    QVERIFY(intraInfo.ok);
+    QVERIFY(intraInfo.audio);
+    QVERIFY2(qAbs(intraInfo.duration - 1.5) < 0.15, qPrintable(QString::number(intraInfo.duration)));
+    QCOMPARE(videoPacketSizes(intraGopOut), sourceSizes.mid(20, 15));
+
+    // B-frame GOP fixture (30fps, 2s GOP, -bf 2) with AAC audio snaps cleanly to
+    // the keyframe at 2.0s without re-encoding and keeps video and audio timing aligned.
+    const QString bframePath = m_dir.filePath(QStringLiteral("fastcut-bframes.mp4"));
+    {
+        QProcess proc;
+        proc.start(ffmpegBin, {
+            QStringLiteral("-y"), QStringLiteral("-loglevel"), QStringLiteral("error"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("testsrc=size=64x48:rate=30:duration=6"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("sine=frequency=440:sample_rate=48000:duration=6"),
+            QStringLiteral("-c:v"), QStringLiteral("libx264"),
+            QStringLiteral("-g"), QStringLiteral("60"), QStringLiteral("-keyint_min"), QStringLiteral("60"),
+            QStringLiteral("-sc_threshold"), QStringLiteral("0"), QStringLiteral("-bf"), QStringLiteral("2"),
+            QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+            QStringLiteral("-c:a"), QStringLiteral("aac"),
+            bframePath,
+        });
+        QVERIFY(proc.waitForFinished(10000) && proc.exitCode() == 0);
+    }
+    const QList<int> bframeSourceSizes = videoPacketSizes(bframePath);
+    QCOMPARE(bframeSourceSizes.size(), 180);
+    QVERIFY(backend.load(QUrl::fromLocalFile(bframePath)));
+    waitForProbe(backend);
+    doneSpy.clear();
+    const QString bframeOut = m_dir.filePath(QStringLiteral("fastcut-bframes-out.mp4"));
+    backend.exportClips(QUrl::fromLocalFile(bframeOut), {{0, 2.7, 5.3}}, 0, true);
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    const ffmpeg::VideoInfo bframeOutInfo = ffmpeg::probe(bframeOut);
+    QVERIFY(bframeOutInfo.ok);
+    QVERIFY(bframeOutInfo.audio);
+    QCOMPARE(bframeOutInfo.videoCodec, QStringLiteral("h264"));
+    QCOMPARE(bframeOutInfo.audioCodec, QStringLiteral("aac"));
+    QVERIFY2(qAbs(bframeOutInfo.start) < 0.05, qPrintable(QString::number(bframeOutInfo.start)));
+    QVERIFY2(qAbs(bframeOutInfo.duration - 3.3) < 0.15, qPrintable(QString::number(bframeOutInfo.duration)));
+    const QList<int> bframeOutSizes = videoPacketSizes(bframeOut);
+    QVERIFY(!bframeOutSizes.isEmpty());
+    QCOMPARE(bframeOutSizes, bframeSourceSizes.mid(60, bframeOutSizes.size()));
+
+    // Displayed video frame timestamps start near 0s (offset only by B-frame
+    // reorder delay and audio packet alignment) and end at 5.3s - 2.0s (~3.3s).
+    const QList<double> bframeVideoPts = videoFrameTimestamps(bframeOut);
+    QCOMPARE(bframeVideoPts.size(), bframeOutSizes.size());
+    QVERIFY2(bframeVideoPts.first() >= 0.0 && bframeVideoPts.first() < 0.15,
+             qPrintable(QString::number(bframeVideoPts.first())));
+    const double bframeVideoSpan = bframeVideoPts.last() - bframeVideoPts.first();
+    QVERIFY2(qAbs(bframeVideoSpan - 3.3) < 0.2, qPrintable(QString::number(bframeVideoSpan)));
+    QVERIFY2(qAbs(bframeVideoPts.last() - 3.3) < 0.25, qPrintable(QString::number(bframeVideoPts.last())));
+
+    const double bframeAudioStart = streamStartTime(bframeOut, QStringLiteral("a:0"));
+    QVERIFY(std::isfinite(bframeAudioStart));
+    QVERIFY2(bframeAudioStart >= 0.0 && bframeAudioStart < 0.1,
+             qPrintable(QString::number(bframeAudioStart)));
+    const double bframeAudioDur = streamDuration(bframeOut, QStringLiteral("a:0"));
+    QVERIFY2(qAbs(bframeAudioDur - 3.3) < 0.15, qPrintable(QString::number(bframeAudioDur)));
+    QVERIFY2(qAbs(bframeAudioDur - bframeOutInfo.duration) < 0.15,
+             qPrintable(QStringLiteral("audio=%1 video=%2").arg(bframeAudioDur).arg(bframeOutInfo.duration)));
+    const double bframeAudioEndFromVideoStart = (bframeAudioStart + bframeAudioDur) - bframeVideoPts.first();
+    QVERIFY2(qAbs(bframeAudioEndFromVideoStart - 3.3) < 0.15,
+             qPrintable(QString::number(bframeAudioEndFromVideoStart)));
+
+    // Compatible non-H.264 source (VP9 + Opus in WebM): fast cut copies codecs directly into MP4,
+    // while default export re-encodes to H.264 + AAC with precise timing.
+    const QString webmPath = m_dir.filePath(QStringLiteral("fastcut-vp9-opus.webm"));
+    {
+        QProcess proc;
+        proc.start(ffmpegBin, {
+            QStringLiteral("-y"), QStringLiteral("-loglevel"), QStringLiteral("error"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("testsrc=size=64x48:rate=10:duration=6"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("sine=frequency=440:sample_rate=48000:duration=6"),
+            QStringLiteral("-c:v"), QStringLiteral("libvpx-vp9"),
+            QStringLiteral("-g"), QStringLiteral("20"), QStringLiteral("-keyint_min"), QStringLiteral("20"),
+            QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+            QStringLiteral("-c:a"), QStringLiteral("libopus"),
+            webmPath,
+        });
+        QVERIFY(proc.waitForFinished(20000) && proc.exitCode() == 0);
+    }
+    QVERIFY(backend.load(QUrl::fromLocalFile(webmPath)));
+    waitForProbe(backend);
+    backend.timeline()->setClip(0, 2.7, 5.3);
+    backend.exportDialog();
+    QVERIFY(picker->lastFastCutAvailable);
+
+    doneSpy.clear();
+    const QString webmFastOut = m_dir.filePath(QStringLiteral("fastcut-vp9-fast.mp4"));
+    backend.exportClips(QUrl::fromLocalFile(webmFastOut), {{0, 2.7, 5.3}}, 0, true);
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    const ffmpeg::VideoInfo webmFastInfo = ffmpeg::probe(webmFastOut);
+    QVERIFY(webmFastInfo.ok);
+    QVERIFY(webmFastInfo.audio);
+    QCOMPARE(webmFastInfo.videoCodec, QStringLiteral("vp9"));
+    QCOMPARE(webmFastInfo.audioCodec, QStringLiteral("opus"));
+    QVERIFY2(qAbs(webmFastInfo.duration - 3.3) < 0.2, qPrintable(QString::number(webmFastInfo.duration)));
+
+    doneSpy.clear();
+    const QString webmPreciseOut = m_dir.filePath(QStringLiteral("fastcut-vp9-precise.mp4"));
+    backend.exportClips(QUrl::fromLocalFile(webmPreciseOut), {{0, 2.7, 5.3}}, 0, false);
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    const ffmpeg::VideoInfo webmPreciseInfo = ffmpeg::probe(webmPreciseOut);
+    QVERIFY(webmPreciseInfo.ok);
+    QVERIFY(webmPreciseInfo.audio);
+    QCOMPARE(webmPreciseInfo.videoCodec, QStringLiteral("h264"));
+    QCOMPARE(webmPreciseInfo.audioCodec, QStringLiteral("aac"));
+    QVERIFY2(qAbs(webmPreciseInfo.duration - 2.6) < 0.2, qPrintable(QString::number(webmPreciseInfo.duration)));
+
+    // Silent compatible video stream-copies cleanly without inventing an audio track.
+    const QString silentPath = m_dir.filePath(QStringLiteral("fastcut-silent.mp4"));
+    {
+        QProcess proc;
+        proc.start(ffmpegBin, {
+            QStringLiteral("-y"), QStringLiteral("-loglevel"), QStringLiteral("error"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("testsrc=size=64x48:rate=10:duration=6"),
+            QStringLiteral("-c:v"), QStringLiteral("libx264"),
+            QStringLiteral("-g"), QStringLiteral("20"), QStringLiteral("-keyint_min"), QStringLiteral("20"),
+            QStringLiteral("-sc_threshold"), QStringLiteral("0"), QStringLiteral("-bf"), QStringLiteral("0"),
+            QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+            silentPath,
+        });
+        QVERIFY(proc.waitForFinished(10000) && proc.exitCode() == 0);
+    }
+    QVERIFY(backend.load(QUrl::fromLocalFile(silentPath)));
+    waitForProbe(backend);
+    doneSpy.clear();
+    const QString silentOut = m_dir.filePath(QStringLiteral("fastcut-silent-out.mp4"));
+    backend.exportClips(QUrl::fromLocalFile(silentOut), {{0, 2.7, 5.3}}, 0, true);
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    const ffmpeg::VideoInfo silentOutInfo = ffmpeg::probe(silentOut);
+    QVERIFY(silentOutInfo.ok);
+    QVERIFY(!silentOutInfo.audio);
+    QVERIFY2(qAbs(silentOutInfo.duration - 3.3) < 0.15, qPrintable(QString::number(silentOutInfo.duration)));
+}
+
+void BackendTests::exportFastCutPreservesPreciseReencodeForIncompatibleEdits() {
+    const QString ffmpegBin = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    QVERIFY(!ffmpegBin.isEmpty());
+
+    // Compatible GOP source with audio.
+    const QString gopPath = m_dir.filePath(QStringLiteral("incompat-gop.mp4"));
+    {
+        QProcess proc;
+        proc.start(ffmpegBin, {
+            QStringLiteral("-y"), QStringLiteral("-loglevel"), QStringLiteral("error"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("testsrc=size=64x48:rate=10:duration=6"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("sine=frequency=440:sample_rate=48000:duration=6"),
+            QStringLiteral("-c:v"), QStringLiteral("libx264"),
+            QStringLiteral("-g"), QStringLiteral("20"), QStringLiteral("-keyint_min"), QStringLiteral("20"),
+            QStringLiteral("-sc_threshold"), QStringLiteral("0"), QStringLiteral("-bf"), QStringLiteral("0"),
+            QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+            QStringLiteral("-c:a"), QStringLiteral("aac"),
+            gopPath,
+        });
+        QVERIFY(proc.waitForFinished(10000) && proc.exitCode() == 0);
+    }
+
+    ThumbProvider provider;
+    auto *picker = new FakeFilePicker;
+    Backend backend(&provider, picker);
+    QSignalSpy doneSpy(&backend, &Backend::exportDone);
+    QSignalSpy failedSpy(&backend, &Backend::exportFailed);
+
+    QVERIFY(backend.load(QUrl::fromLocalFile(gopPath)));
+    waitForProbe(backend);
+
+    // 1. Multi-clip edit (middle removed): not offered in exportDialog, falls back to re-encode.
+    backend.timeline()->split(1.5);
+    backend.timeline()->split(3.5);
+    backend.timeline()->removeClip(1);
+    backend.exportDialog();
+    QVERIFY(!picker->lastFastCutAvailable);
+
+    const QString multiOut = m_dir.filePath(QStringLiteral("incompat-multi.mp4"));
+    backend.exportClips(QUrl::fromLocalFile(multiOut), backend.timeline()->clips(), 0, true);
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    const ffmpeg::VideoInfo multiInfo = ffmpeg::probe(multiOut);
+    QVERIFY(multiInfo.ok);
+    QVERIFY(multiInfo.audio);
+    QVERIFY2(qAbs(multiInfo.duration - 4.0) < 0.2, qPrintable(QString::number(multiInfo.duration)));
+
+    // 2. Downscale requested alongside fastCut = true: must re-encode and scale precisely.
+    doneSpy.clear();
+    const QString scaledOut = m_dir.filePath(QStringLiteral("incompat-scaled.mp4"));
+    backend.exportClips(QUrl::fromLocalFile(scaledOut), {{0, 2.7, 5.3}}, 24, true);
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    const ffmpeg::VideoInfo scaledInfo = ffmpeg::probe(scaledOut);
+    QVERIFY(scaledInfo.ok);
+    QCOMPARE(scaledInfo.height, 24);
+    QVERIFY2(qAbs(scaledInfo.duration - 2.6) < 0.15, qPrintable(QString::number(scaledInfo.duration)));
+
+    // 3. Joined different videos: not offered in exportDialog.
+    QVERIFY(backend.addVideo(videoUrl(), 0.0));
+    waitForProbe(backend);
+    backend.exportDialog();
+    QVERIFY(!picker->lastFastCutAvailable);
+
+    // 4. Incompatible codec (VP8 + Vorbis WebM): not offered, falls back to precise MP4 re-encode.
+    const QString vp8Path = m_dir.filePath(QStringLiteral("incompat-vp8-vorbis.webm"));
+    {
+        QProcess proc;
+        proc.start(ffmpegBin, {
+            QStringLiteral("-y"), QStringLiteral("-loglevel"), QStringLiteral("error"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("testsrc=size=64x48:rate=10:duration=4"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("sine=frequency=440:sample_rate=48000:duration=4"),
+            QStringLiteral("-c:v"), QStringLiteral("libvpx"), QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+            QStringLiteral("-c:a"), QStringLiteral("libvorbis"),
+            vp8Path,
+        });
+        QVERIFY(proc.waitForFinished(20000) && proc.exitCode() == 0);
+    }
+    QVERIFY(backend.load(QUrl::fromLocalFile(vp8Path)));
+    waitForProbe(backend);
+    backend.timeline()->setClip(0, 1.3, 3.3);
+    backend.exportDialog();
+    QVERIFY(!picker->lastFastCutAvailable);
+
+    doneSpy.clear();
+    const QString vp8Out = m_dir.filePath(QStringLiteral("incompat-vp8-out.mp4"));
+    backend.exportClips(QUrl::fromLocalFile(vp8Out), {{0, 1.3, 3.3}}, 0, true);
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    const ffmpeg::VideoInfo vp8OutInfo = ffmpeg::probe(vp8Out);
+    QVERIFY(vp8OutInfo.ok);
+    QVERIFY(vp8OutInfo.audio);
+    QCOMPARE(vp8OutInfo.videoCodec, QStringLiteral("h264"));
+    QCOMPARE(vp8OutInfo.audioCodec, QStringLiteral("aac"));
+    QVERIFY2(qAbs(vp8OutInfo.duration - 2.0) < 0.2, qPrintable(QString::number(vp8OutInfo.duration)));
+
+    // 5. Incompatible indexless container (MPEG-TS): not offered even with H.264/AAC,
+    // and falls back to re-encoding rather than stream-copying.
+    const QList<int> gopSizes = videoPacketSizes(gopPath);
+    const QString tsPath = m_dir.filePath(QStringLiteral("incompat-gop.ts"));
+    {
+        QProcess proc;
+        proc.start(ffmpegBin, {
+            QStringLiteral("-y"), QStringLiteral("-loglevel"), QStringLiteral("error"),
+            QStringLiteral("-i"), gopPath, QStringLiteral("-c"), QStringLiteral("copy"), tsPath,
+        });
+        QVERIFY(proc.waitForFinished(10000) && proc.exitCode() == 0);
+    }
+    QVERIFY(backend.load(QUrl::fromLocalFile(tsPath)));
+    waitForProbe(backend);
+    backend.timeline()->setClip(0, 2.7, 5.3);
+    backend.exportDialog();
+    QVERIFY(!picker->lastFastCutAvailable);
+
+    doneSpy.clear();
+    const QString tsOut = m_dir.filePath(QStringLiteral("incompat-ts-out.mp4"));
+    backend.exportClips(QUrl::fromLocalFile(tsOut), {{0, 2.7, 5.3}}, 0, true);
+    QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
+    QVERIFY2(failedSpy.isEmpty(), qPrintable(failedSpy.value(0).value(0).toString()));
+    const ffmpeg::VideoInfo tsOutInfo = ffmpeg::probe(tsOut);
+    QVERIFY(tsOutInfo.ok);
+    QVERIFY(tsOutInfo.audio);
+    QCOMPARE(tsOutInfo.videoCodec, QStringLiteral("h264"));
+    QCOMPARE(tsOutInfo.audioCodec, QStringLiteral("aac"));
+    const QList<int> tsOutSizes = videoPacketSizes(tsOut);
+    QVERIFY(!tsOutSizes.isEmpty());
+    QVERIFY(tsOutSizes != gopSizes.mid(20, tsOutSizes.size()));
+}
+
 void BackendTests::exportHeightsNeverUpscale() {
     QCOMPARE(Backend::exportHeights(3840, 2160), (QList<int>{1080, 720}));
     // Portrait sources are judged by their shorter side too.
@@ -3730,6 +4303,9 @@ void BackendTests::portalPickerReplacesAnUnansweredRequest() {
     QDBusConnection::sessionBus().registerObject(
         QStringLiteral("/org/freedesktop/portal/desktop"), &portal,
         QDBusConnection::ExportAllSlots);
+    // Let Qt's bus watcher process NameOwnerChanged for the newly registered
+    // service before QDBusInterface checks its cached owner.
+    QCoreApplication::processEvents();
 
     PortalFilePicker picker;
     QSignalSpy openSpy(&picker, &FilePicker::openSelected);
@@ -3749,6 +4325,62 @@ void BackendTests::portalPickerReplacesAnUnansweredRequest() {
     portal.respondWith(videoUrl().toString());
     QTRY_COMPARE_WITH_TIMEOUT(openSpy.count(), 1, 5000);
     QCOMPARE(openSpy.first().at(0).toUrl(), videoUrl());
+
+    // SaveFile offers the opt-in fast-cut choice only when eligible, keeps
+    // "original" as the initial default, and parses the chosen quality back.
+    qDBusRegisterMetaType<TestPortalChoice>();
+    qDBusRegisterMetaType<TestPortalChoices>();
+    QSignalSpy exportSpy(&picker, &FilePicker::exportSelected);
+    const QUrl outUrl = QUrl::fromLocalFile(m_dir.filePath(QStringLiteral("portal-out.mp4")));
+
+    picker.exportVideo(outUrl, {}, false);
+    QTRY_COMPARE_WITH_TIMEOUT(portal.saveCalls, 1, 5000);
+    QVERIFY(!portal.lastSaveOptions.contains(QStringLiteral("choices")));
+    portal.respondWith(outUrl.toString());
+    QTRY_COMPARE_WITH_TIMEOUT(exportSpy.count(), 1, 5000);
+    QCOMPARE(exportSpy.last().at(0).toUrl(), outUrl);
+    QCOMPARE(exportSpy.last().at(1).toInt(), 0);
+    QCOMPARE(exportSpy.last().at(2).toBool(), false);
+
+    picker.exportVideo(outUrl, {720}, true);
+    QTRY_COMPARE_WITH_TIMEOUT(portal.saveCalls, 2, 5000);
+    QVERIFY(portal.lastSaveOptions.contains(QStringLiteral("choices")));
+    {
+        const QDBusArgument choicesArg = portal.lastSaveOptions.value(QStringLiteral("choices")).value<QDBusArgument>();
+        QString choiceId, choiceLabel, initial;
+        QStringList optionIds;
+        choicesArg.beginArray();
+        while (!choicesArg.atEnd()) {
+            choicesArg.beginStructure();
+            choicesArg >> choiceId >> choiceLabel;
+            choicesArg.beginArray();
+            while (!choicesArg.atEnd()) {
+                QString optId, optLabel;
+                choicesArg.beginStructure();
+                choicesArg >> optId >> optLabel;
+                choicesArg.endStructure();
+                optionIds << optId;
+            }
+            choicesArg.endArray();
+            choicesArg >> initial;
+            choicesArg.endStructure();
+        }
+        choicesArg.endArray();
+        QCOMPARE(choiceId, QStringLiteral("quality"));
+        QCOMPARE(initial, QStringLiteral("original"));
+        QCOMPARE(optionIds, (QStringList{"original", "fast_cut", "720"}));
+    }
+    portal.respondWith(outUrl.toString(), {{QStringLiteral("quality"), QStringLiteral("fast_cut")}});
+    QTRY_COMPARE_WITH_TIMEOUT(exportSpy.count(), 2, 5000);
+    QCOMPARE(exportSpy.last().at(1).toInt(), 0);
+    QCOMPARE(exportSpy.last().at(2).toBool(), true);
+
+    picker.exportVideo(outUrl, {720}, true);
+    QTRY_COMPARE_WITH_TIMEOUT(portal.saveCalls, 3, 5000);
+    portal.respondWith(outUrl.toString(), {{QStringLiteral("quality"), QStringLiteral("720")}});
+    QTRY_COMPARE_WITH_TIMEOUT(exportSpy.count(), 3, 5000);
+    QCOMPARE(exportSpy.last().at(1).toInt(), 720);
+    QCOMPARE(exportSpy.last().at(2).toBool(), false);
 
     // Destroying the picker with a dialog still open closes the pending request.
     {
