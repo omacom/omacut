@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QPointer>
 #include <QProcess>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QThreadPool>
 #include <QTimer>
@@ -15,6 +16,7 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <sys/stat.h>
 #include <utility>
 
 #include "filepicker.h"
@@ -532,18 +534,35 @@ void Backend::exportClips(const QUrl &dst, const edit::Clips &clips, int scaleHe
         return;
     }
 
-    setBusy(true);
-    setStatus(tr("Exporting %1%").arg(0));
-
-    // Encode to a sibling temp file and atomically replace the target only after
-    // success, so failed/cancelled exports preserve any existing file.
-    const QString tmpPath = outPath + QStringLiteral(".omacut-part.mp4");
-    QFile::remove(tmpPath);
+    // A private directory beside the destination lets ffmpeg create the file
+    // with the usual permissions and keeps the final rename on one filesystem.
+    const QDir destination = QFileInfo(outPath).dir();
+    auto part = std::make_unique<QTemporaryDir>(
+        destination.filePath(QStringLiteral(".omacut-export-XXXXXX")));
+    if (!part->isValid()) {
+        emit exportFailed(part->errorString());
+        return;
+    }
+    // A mask that removes owner access must still let ffmpeg enter its workspace.
+    const QByteArray partPath = QFile::encodeName(part->path());
+    struct stat partStat {};
+    if (::stat(partPath.constData(), &partStat) != 0
+        || ((partStat.st_mode & S_IRWXU) != S_IRWXU
+            && ::chmod(partPath.constData(), S_IRWXU | (partStat.st_mode & S_ISGID)) != 0)) {
+        emit exportFailed(tr("Could not write the exported file."));
+        return;
+    }
+    const QString tmpPath = part->filePath(QStringLiteral("export.mp4"));
     const ffmpeg::VideoInfo &frame = m_videos[frameSource].info;
     const QStringList args = ffmpeg::trimArgs(segments, tmpPath, frame.width, frame.height, scaleHeight);
 
     auto *proc = new QProcess(this);
+    // Keep the workspace until the encoder has stopped, including on quit.
+    connect(proc, &QObject::destroyed, [part = std::move(part)]() mutable { part.reset(); });
     auto completed = std::make_shared<bool>(false);
+
+    setBusy(true);
+    setStatus(tr("Exporting %1%").arg(0));
 
     // ffmpeg -progress writes key=value blocks to stdout as it encodes;
     // out_time_us against the kept length gives the percentage.
@@ -574,11 +593,11 @@ void Backend::exportClips(const QUrl &dst, const edit::Clips &clips, int scaleHe
                 const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
                 proc->deleteLater();
                 if (exitStatus != QProcess::NormalExit || code != 0) {
-                    failExport(tmpPath, err.isEmpty() ? tr("ffmpeg trim failed.") : err);
+                    failExport(err.isEmpty() ? tr("ffmpeg trim failed.") : err);
                     return;
                 }
                 if (!replaceWithTemp(tmpPath, outPath)) {
-                    failExport(tmpPath, tr("Could not write the exported file."));
+                    failExport(tr("Could not write the exported file."));
                     return;
                 }
                 setStatus(QString());
@@ -609,20 +628,19 @@ void Backend::exportClips(const QUrl &dst, const edit::Clips &clips, int scaleHe
                 }
             });
     connect(proc, &QProcess::errorOccurred, this,
-            [this, proc, tmpPath, completed](QProcess::ProcessError error) {
+            [this, proc, completed](QProcess::ProcessError error) {
                 if (error != QProcess::FailedToStart || *completed)
                     return;
                 *completed = true;
                 const QString err = proc->errorString();
                 proc->deleteLater();
-                failExport(tmpPath, err.isEmpty() ? tr("Could not start ffmpeg.") : err);
+                failExport(err.isEmpty() ? tr("Could not start ffmpeg.") : err);
             });
     proc->start(ffmpegBin, args);
 }
 
-void Backend::failExport(const QString &tmpPath, const QString &message) {
+void Backend::failExport(const QString &message) {
     setBusy(false);
     setStatus(QString());
-    QFile::remove(tmpPath);
     emit exportFailed(message);
 }

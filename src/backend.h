@@ -100,7 +100,7 @@ signals:
 private:
     void setBusy(bool busy);
     void setStatus(const QString &status);
-    void failExport(const QString &tmpPath, const QString &message);
+    void failExport(const QString &message);
     void wireFilePicker();
 
     struct Video {
