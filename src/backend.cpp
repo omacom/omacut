@@ -106,8 +106,8 @@ void Backend::wireFilePicker() {
         else
             load(url);
     });
-    connect(m_filePicker, &FilePicker::exportSelected, this, [this](const QUrl &url, int scaleHeight) {
-        exportClips(url, m_exportDialogClips, scaleHeight);
+    connect(m_filePicker, &FilePicker::exportSelected, this, [this](const QUrl &url, int scaleHeight, int preset) {
+        exportClips(url, m_exportDialogClips, scaleHeight, ffmpeg::presetFromInt(preset));
     });
     connect(m_filePicker, &FilePicker::failed, this, &Backend::loadError);
 }
@@ -491,7 +491,8 @@ QUrl Backend::suggestedExportUrl() const {
     return QUrl::fromLocalFile(target);
 }
 
-void Backend::exportClips(const QUrl &dst, const edit::Clips &clips, int scaleHeight) {
+void Backend::exportClips(const QUrl &dst, const edit::Clips &clips, int scaleHeight,
+                         ffmpeg::Preset preset) {
     if (m_videos.isEmpty() || busy())
         return;
 
@@ -554,7 +555,7 @@ void Backend::exportClips(const QUrl &dst, const edit::Clips &clips, int scaleHe
     }
     const QString tmpPath = part->filePath(QStringLiteral("export.mp4"));
     const ffmpeg::VideoInfo &frame = m_videos[frameSource].info;
-    const QStringList args = ffmpeg::trimArgs(segments, tmpPath, frame.width, frame.height, scaleHeight);
+    const QStringList args = ffmpeg::trimArgs(segments, tmpPath, frame.width, frame.height, scaleHeight, preset);
 
     auto *proc = new QProcess(this);
     // Keep the workspace until the encoder has stopped, including on quit.
