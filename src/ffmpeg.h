@@ -83,8 +83,10 @@ bool canStreamCopy(const VideoInfo &info);
 // Build the ffmpeg argument list for an opt-in no-reencode stream-copy cut of a
 // single segment. The start snaps back to the preceding keyframe at or before
 // segment.start (preserving all selected footage) and stops at segment.end,
-// shifting timestamps so output starts at 0.
-QStringList streamCopyArgs(const Segment &segment, const QString &dst);
+// shifting timestamps so output starts at 0. Tags HEVC as hvc1 for MP4
+// compatibility with Apple players.
+QStringList streamCopyArgs(const Segment &segment, const QString &dst,
+                           const QString &videoCodec = {});
 
 // Locate a tool on PATH; returns empty string if missing.
 QString toolPath(const QString &tool);

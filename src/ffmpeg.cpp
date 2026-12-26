@@ -458,7 +458,8 @@ bool canStreamCopy(const VideoInfo &info) {
         || audio == QLatin1String("eac3") || audio == QLatin1String("alac");
 }
 
-QStringList streamCopyArgs(const Segment &segment, const QString &dst) {
+QStringList streamCopyArgs(const Segment &segment, const QString &dst,
+                           const QString &videoCodec) {
     const double start = qMax(segment.start, 0.0);
     const double end = qMax(segment.end, start);
     // Input -ss snaps back to the preceding keyframe; input -to stops at the
@@ -473,8 +474,12 @@ QStringList streamCopyArgs(const Segment &segment, const QString &dst) {
     };
     if (segment.audio)
         args << "-map" << "0:a:0";
-    args << "-c" << "copy"
-         << "-avoid_negative_ts" << "make_zero"
+    args << "-c" << "copy";
+    // Tag HEVC as hvc1 so Apple players (QuickTime, Safari, iOS) accept the
+    // MP4 when stream-copying from MKV or hev1-tagged sources.
+    if (videoCodec.compare(QLatin1String("hevc"), Qt::CaseInsensitive) == 0)
+        args << "-tag:v" << "hvc1";
+    args << "-avoid_negative_ts" << "make_zero"
          << "-movflags" << "+faststart"
          << dst;
     return args;

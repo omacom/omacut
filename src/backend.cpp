@@ -559,7 +559,7 @@ void Backend::exportClips(const QUrl &dst, const edit::Clips &clips,
     const bool useStreamCopy = fastCut && scaleHeight == 0
         && segments.size() == 1 && ffmpeg::canStreamCopy(frame);
     const QStringList args = useStreamCopy
-        ? ffmpeg::streamCopyArgs(segments.first(), tmpPath)
+        ? ffmpeg::streamCopyArgs(segments.first(), tmpPath, frame.videoCodec)
         : ffmpeg::trimArgs(segments, tmpPath, frame.width, frame.height, scaleHeight);
 
     auto *proc = new QProcess(this);

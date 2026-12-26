@@ -3076,11 +3076,27 @@ void BackendTests::streamCopyArgsSnapStartAndPreserveAudio() {
     QCOMPARE(withAudio.value(negAt + 1), QStringLiteral("make_zero"));
     const int progressAt = withAudio.indexOf(QStringLiteral("-progress"));
     QCOMPARE(withAudio.value(progressAt + 1), QStringLiteral("pipe:1"));
+    QVERIFY(!withAudio.contains(QStringLiteral("-tag:v")));
 
     const QStringList silent = ffmpeg::streamCopyArgs(
         {QStringLiteral("in.mp4"), 1.0, 2.0, false}, QStringLiteral("out.mp4"));
     QVERIFY(silent.contains(QStringLiteral("0:V:0")));
     QVERIFY(!silent.contains(QStringLiteral("0:a:0")));
+
+    // HEVC streams need the hvc1 tag for Apple QuickTime/Safari/iOS playback.
+    for (const QString &codec : {QStringLiteral("hevc"), QStringLiteral("HEVC")}) {
+        const QStringList hevc = ffmpeg::streamCopyArgs(
+            {QStringLiteral("in.mkv"), 1.0, 2.0, true}, QStringLiteral("out.mp4"), codec);
+        const int tagAt = hevc.indexOf(QStringLiteral("-tag:v"));
+        QVERIFY2(tagAt >= 0, qPrintable(codec));
+        QCOMPARE(hevc.value(tagAt + 1), QStringLiteral("hvc1"));
+    }
+    for (const QString &codec : {QStringLiteral("h264"), QStringLiteral("vp9"),
+                                 QStringLiteral("av1"), QStringLiteral("mpeg4")}) {
+        const QStringList nonHevc = ffmpeg::streamCopyArgs(
+            {QStringLiteral("in.mp4"), 1.0, 2.0, true}, QStringLiteral("out.mp4"), codec);
+        QVERIFY2(!nonHevc.contains(QStringLiteral("-tag:v")), qPrintable(codec));
+    }
 }
 
 static QList<int> videoPacketSizes(const QString &path) {
