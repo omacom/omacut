@@ -1013,8 +1013,8 @@ ApplicationWindow {
         DialogPanel {
             anchors.centerIn: parent
             id: helpPanel
-            objectName: "helpPanel"
             readonly property int padding: win.width < 480 ? 20 : 28
+            readonly property int maxContentWidth: win.width - 24 - 2 * padding
             width: helpColumn.width + 2 * padding
             height: Math.min(helpColumn.height + 48, win.height - 24)
 
@@ -1033,6 +1033,8 @@ ApplicationWindow {
                     spacing: 10
 
                     Label {
+                        width: Math.min(implicitWidth, helpPanel.maxContentWidth)
+                        wrapMode: Text.Wrap
                         text: qsTr("Keyboard shortcuts")
                         color: "white"
                         font.pixelSize: 16
@@ -1074,8 +1076,8 @@ ApplicationWindow {
                             }
                             Label {
                                 // Wraps where the window has no room for it: what's left beside the key.
-                                width: Math.min(implicitWidth, win.width - 24 - 2 * helpPanel.padding - 128)
-                                wrapMode: Text.WordWrap
+                                width: Math.min(implicitWidth, helpPanel.maxContentWidth - 128)
+                                wrapMode: Text.Wrap
                                 text: modelData.action
                                 color: "#d6d6da"
                                 font.pixelSize: 13
