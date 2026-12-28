@@ -1014,7 +1014,8 @@ ApplicationWindow {
             anchors.centerIn: parent
             id: helpPanel
             readonly property int padding: win.width < 480 ? 20 : 28
-            readonly property int maxContentWidth: win.width - 24 - 2 * padding
+            readonly property int maxContentWidth: Math.max(1, win.width - 24 - 2 * padding)
+            readonly property bool stacked: maxContentWidth < 192
             width: helpColumn.width + 2 * padding
             height: Math.min(helpColumn.height + 48, win.height - 24)
 
@@ -1064,19 +1065,20 @@ ApplicationWindow {
                             { keys: "Q", action: qsTr("Quit") },
                             { keys: "?", action: qsTr("Show these shortcuts") }
                         ]
-                        delegate: Row {
-                            spacing: 18
+                        delegate: Grid {
+                            columns: helpPanel.stacked ? 1 : 2
+                            columnSpacing: 18
                             Label {
-                                width: 110
-                                horizontalAlignment: Text.AlignRight
+                                width: helpPanel.stacked ? helpPanel.maxContentWidth : 110
+                                horizontalAlignment: helpPanel.stacked ? Text.AlignLeft : Text.AlignRight
+                                wrapMode: helpPanel.stacked ? Text.Wrap : Text.NoWrap
                                 text: modelData.keys
                                 color: win.accent
                                 font.pixelSize: 13
                                 font.family: "monospace"
                             }
                             Label {
-                                // Wraps where the window has no room for it: what's left beside the key.
-                                width: Math.min(implicitWidth, helpPanel.maxContentWidth - 128)
+                                width: Math.min(implicitWidth, helpPanel.maxContentWidth - (helpPanel.stacked ? 0 : 128))
                                 wrapMode: Text.Wrap
                                 text: modelData.action
                                 color: "#d6d6da"
