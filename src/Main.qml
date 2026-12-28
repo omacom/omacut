@@ -1012,58 +1012,74 @@ ApplicationWindow {
 
         DialogPanel {
             anchors.centerIn: parent
-            width: helpColumn.width + 56
-            height: helpColumn.height + 48
+            id: helpPanel
+            objectName: "helpPanel"
+            readonly property int padding: win.width < 480 ? 20 : 28
+            width: helpColumn.width + 2 * padding
+            height: Math.min(helpColumn.height + 48, win.height - 24)
 
-            Column {
-                id: helpColumn
-                anchors.centerIn: parent
-                spacing: 10
+            Flickable {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                height: parent.height - 48
+                contentHeight: helpColumn.height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
 
-                Label {
-                    text: qsTr("Keyboard shortcuts")
-                    color: "white"
-                    font.pixelSize: 16
-                    font.weight: Font.DemiBold
-                    bottomPadding: 8
-                }
+                Column {
+                    id: helpColumn
+                    x: helpPanel.padding
+                    spacing: 10
 
-                Repeater {
-                    model: [
-                        { keys: "Space", action: qsTr("Play / pause") },
-                        { keys: "0–9", action: qsTr("Jump to 0%–90% of the edit") },
-                        { keys: "← / →", action: qsTr("Move playhead 1s") },
-                        { keys: "Shift ← / →", action: qsTr("Move playhead 5s") },
-                        { keys: "Alt ← / →", action: qsTr("One frame; hold to move 0.2s") },
-                        { keys: "[ / ]", action: qsTr("Previous / next clip edge") },
-                        { keys: "S", action: qsTr("Split the clip at the playhead") },
-                        { keys: "X", action: qsTr("Remove the clip") },
-                        { keys: "Alt [ / ]", action: qsTr("Move the clip earlier / later") },
-                        { keys: "Ctrl Space", action: qsTr("Clip start to playhead") },
-                        { keys: "Ctrl Shift Space", action: qsTr("Clip end to playhead") },
-                        { keys: "Ctrl Z", action: qsTr("Undo (Ctrl Shift Z redo)") },
-                        { keys: "Z", action: qsTr("Zoom to the clip") },
-                        { keys: "F", action: qsTr("Save the playhead frame as a PNG") },
-                        { keys: "Ctrl O", action: qsTr("Open a video") },
-                        { keys: "Ctrl Shift O", action: qsTr("Add a video after this clip") },
-                        { keys: "Ctrl S", action: qsTr("Export") },
-                        { keys: "Q", action: qsTr("Quit") },
-                        { keys: "?", action: qsTr("Show these shortcuts") }
-                    ]
-                    delegate: Row {
-                        spacing: 18
-                        Label {
-                            width: 110
-                            horizontalAlignment: Text.AlignRight
-                            text: modelData.keys
-                            color: win.accent
-                            font.pixelSize: 13
-                            font.family: "monospace"
-                        }
-                        Label {
-                            text: modelData.action
-                            color: "#d6d6da"
-                            font.pixelSize: 13
+                    Label {
+                        text: qsTr("Keyboard shortcuts")
+                        color: "white"
+                        font.pixelSize: 16
+                        font.weight: Font.DemiBold
+                        bottomPadding: 8
+                    }
+
+                    Repeater {
+                        model: [
+                            { keys: "Space", action: qsTr("Play / pause") },
+                            { keys: "0–9", action: qsTr("Jump to 0%–90% of the edit") },
+                            { keys: "← / →", action: qsTr("Move playhead 1s") },
+                            { keys: "Shift ← / →", action: qsTr("Move playhead 5s") },
+                            { keys: "Alt ← / →", action: qsTr("One frame; hold to move 0.2s") },
+                            { keys: "[ / ]", action: qsTr("Previous / next clip edge") },
+                            { keys: "S", action: qsTr("Split the clip at the playhead") },
+                            { keys: "X", action: qsTr("Remove the clip") },
+                            { keys: "Alt [ / ]", action: qsTr("Move the clip earlier / later") },
+                            { keys: "Ctrl Space", action: qsTr("Clip start to playhead") },
+                            { keys: "Ctrl Shift Space", action: qsTr("Clip end to playhead") },
+                            { keys: "Ctrl Z", action: qsTr("Undo (Ctrl Shift Z redo)") },
+                            { keys: "Z", action: qsTr("Zoom to the clip") },
+                            { keys: "F", action: qsTr("Save the playhead frame as a PNG") },
+                            { keys: "Ctrl O", action: qsTr("Open a video") },
+                            { keys: "Ctrl Shift O", action: qsTr("Add a video after this clip") },
+                            { keys: "Ctrl S", action: qsTr("Export") },
+                            { keys: "Q", action: qsTr("Quit") },
+                            { keys: "?", action: qsTr("Show these shortcuts") }
+                        ]
+                        delegate: Row {
+                            spacing: 18
+                            Label {
+                                width: 110
+                                horizontalAlignment: Text.AlignRight
+                                text: modelData.keys
+                                color: win.accent
+                                font.pixelSize: 13
+                                font.family: "monospace"
+                            }
+                            Label {
+                                // Wraps where the window has no room for it: what's left beside the key.
+                                width: Math.min(implicitWidth, win.width - 24 - 2 * helpPanel.padding - 128)
+                                wrapMode: Text.WordWrap
+                                text: modelData.action
+                                color: "#d6d6da"
+                                font.pixelSize: 13
+                            }
                         }
                     }
                 }
