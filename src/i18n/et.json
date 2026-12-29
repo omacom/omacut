@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Lase lahti, et montaaži lisada",
   "Export": "Ekspordi",
   "Export failed: %1": "Eksport ebaõnnestus: %1",
+  "Exporting": "Eksportimine",
   "Exporting %1%": "Eksportimine %1%",
   "ffmpeg failed.": "ffmpeg ebaõnnestus.",
   "ffmpeg is not installed.": "ffmpeg pole paigaldatud.",
@@ -63,6 +64,7 @@
     "other": "%n faili jäeti vahele, kuna neid ei saa avada."
   },
   "Split the clip at the playhead": "Poolita klipp esituspea kohalt",
+  "The export is still running, and quitting stops it. Quit anyway?": "Eksportimine alles käib ja väljumine peatab selle. Kas väljuda ikkagi?",
   "The portal file picker failed: %1": "Portaali failivalija ebaõnnestus: %1",
   "The selected clip has no length.": "Valitud klipil pole pikkust.",
   "The XDG desktop portal file chooser is not available.": "XDG töölauaportaali failivalija pole saadaval.",

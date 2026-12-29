@@ -24,6 +24,7 @@
   "Drop to add to the edit": "أفلت للإضافة إلى المونتاج",
   "Export": "تصدير",
   "Export failed: %1": "فشل التصدير: %1",
+  "Exporting": "جارٍ التصدير",
   "Exporting %1%": "جارٍ التصدير %1%",
   "ffmpeg failed.": "فشل ffmpeg.",
   "ffmpeg is not installed.": "ffmpeg غير مثبّت.",
@@ -67,6 +68,7 @@
     "other": "تم تخطي %n ملف لا يمكن فتحها."
   },
   "Split the clip at the playhead": "تقسيم المقطع عند مؤشر التشغيل",
+  "The export is still running, and quitting stops it. Quit anyway?": "لا يزال التصدير جاريًا، والإنهاء يوقفه. هل تريد الإنهاء على أي حال؟",
   "The portal file picker failed: %1": "فشل منتقي الملفات في البوابة: %1",
   "The selected clip has no length.": "المقطع المحدد ليس له طول.",
   "The XDG desktop portal file chooser is not available.": "منتقي الملفات في بوابة سطح المكتب XDG غير متاح.",

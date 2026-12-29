@@ -24,6 +24,7 @@
   "Drop to add to the edit": "שחררו כדי להוסיף לעריכה",
   "Export": "ייצוא",
   "Export failed: %1": "הייצוא נכשל: %1",
+  "Exporting": "מייצא",
   "Exporting %1%": "מייצא %1%",
   "ffmpeg failed.": "ffmpeg נכשל.",
   "ffmpeg is not installed.": "ffmpeg אינו מותקן.",
@@ -64,6 +65,7 @@
     "other": "%n קבצים שלא ניתן לפתוח דולגו."
   },
   "Split the clip at the playhead": "פיצול הקטע בסמן הניגון",
+  "The export is still running, and quitting stops it. Quit anyway?": "הייצוא עדיין פועל, ויציאה תעצור אותו. לצאת בכל זאת?",
   "The portal file picker failed: %1": "בורר הקבצים של הפורטל נכשל: %1",
   "The selected clip has no length.": "לקטע שנבחר אין אורך.",
   "The XDG desktop portal file chooser is not available.": "בורר הקבצים של פורטל שולחן העבודה XDG אינו זמין.",

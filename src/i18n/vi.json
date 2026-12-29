@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Thả để thêm vào bản chỉnh sửa",
   "Export": "Xuất",
   "Export failed: %1": "Xuất không thành công: %1",
+  "Exporting": "Đang xuất",
   "Exporting %1%": "Đang xuất %1%",
   "ffmpeg failed.": "ffmpeg gặp lỗi.",
   "ffmpeg is not installed.": "Chưa cài đặt ffmpeg.",
@@ -62,6 +63,7 @@
     "other": "Đã bỏ qua %n tệp không mở được."
   },
   "Split the clip at the playhead": "Tách đoạn tại vị trí phát",
+  "The export is still running, and quitting stops it. Quit anyway?": "Quá trình xuất vẫn đang chạy và sẽ dừng nếu bạn thoát. Vẫn thoát?",
   "The portal file picker failed: %1": "Hộp chọn tệp của portal gặp lỗi: %1",
   "The selected clip has no length.": "Đoạn đã chọn không có độ dài.",
   "The XDG desktop portal file chooser is not available.": "Không dùng được hộp chọn tệp của XDG desktop portal.",

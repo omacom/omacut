@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Pustením pridáte do strihu",
   "Export": "Exportovať",
   "Export failed: %1": "Export zlyhal: %1",
+  "Exporting": "Exportovanie",
   "Exporting %1%": "Exportovanie %1 %",
   "ffmpeg failed.": "ffmpeg zlyhal.",
   "ffmpeg is not installed.": "ffmpeg nie je nainštalovaný.",
@@ -64,6 +65,7 @@
     "other": "Preskočených %n súborov, ktoré sa nedajú otvoriť."
   },
   "Split the clip at the playhead": "Rozdeliť klip na prehrávacej hlave",
+  "The export is still running, and quitting stops it. Quit anyway?": "Export stále prebieha a ukončením sa zastaví. Napriek tomu ukončiť?",
   "The portal file picker failed: %1": "Výber súborov portálu zlyhal: %1",
   "The selected clip has no length.": "Vybraný klip má nulovú dĺžku.",
   "The XDG desktop portal file chooser is not available.": "Výber súborov XDG desktop portal nie je k dispozícii.",

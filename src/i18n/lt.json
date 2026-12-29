@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Paleiskite, kad pridėtumėte prie montažo",
   "Export": "Eksportuoti",
   "Export failed: %1": "Eksportuoti nepavyko: %1",
+  "Exporting": "Eksportuojama",
   "Exporting %1%": "Eksportuojama %1%",
   "ffmpeg failed.": "ffmpeg vykdymas nepavyko.",
   "ffmpeg is not installed.": "ffmpeg neįdiegtas.",
@@ -64,6 +65,7 @@
     "other": "Praleista %n failų, kurių negalima atverti."
   },
   "Split the clip at the playhead": "Padalyti klipą ties atkūrimo žymekliu",
+  "The export is still running, and quitting stops it. Quit anyway?": "Eksportavimas dar vyksta, o išėjus bus nutrauktas. Vis tiek išeiti?",
   "The portal file picker failed: %1": "Portalo failų parinkiklio klaida: %1",
   "The selected clip has no length.": "Pasirinktas klipas neturi trukmės.",
   "The XDG desktop portal file chooser is not available.": "XDG darbalaukio portalo failų parinkiklis nepasiekiamas.",

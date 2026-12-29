@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Ispustite za dodavanje u montažu",
   "Export": "Izvezi",
   "Export failed: %1": "Izvoz nije uspio: %1",
+  "Exporting": "Izvoz",
   "Exporting %1%": "Izvoz %1 %",
   "ffmpeg failed.": "ffmpeg nije uspio.",
   "ffmpeg is not installed.": "ffmpeg nije instaliran.",
@@ -64,6 +65,7 @@
     "other": "Preskočeno je %n datoteka koje se ne mogu otvoriti."
   },
   "Split the clip at the playhead": "Razreži isječak na pokazivaču",
+  "The export is still running, and quitting stops it. Quit anyway?": "Izvoz je još u tijeku, a izlaskom će se prekinuti. Ipak izaći?",
   "The portal file picker failed: %1": "Birač datoteka portala nije uspio: %1",
   "The selected clip has no length.": "Odabrani isječak nema trajanje.",
   "The XDG desktop portal file chooser is not available.": "Birač datoteka XDG desktop portal nije dostupan.",

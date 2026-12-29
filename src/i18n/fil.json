@@ -24,6 +24,7 @@
   "Drop to add to the edit": "I-drop para idagdag sa edit",
   "Export": "I-export",
   "Export failed: %1": "Nabigo ang pag-export: %1",
+  "Exporting": "Ine-export",
   "Exporting %1%": "Ine-export %1%",
   "ffmpeg failed.": "Nabigo ang ffmpeg.",
   "ffmpeg is not installed.": "Hindi naka-install ang ffmpeg.",
@@ -63,6 +64,7 @@
     "other": "Nilaktawan ang %n file na hindi mabuksan."
   },
   "Split the clip at the playhead": "Hatiin ang clip sa playhead",
+  "The export is still running, and quitting stops it. Quit anyway?": "Tumatakbo pa ang pag-export, at hihinto ito kapag umalis ka. Umalis pa rin?",
   "The portal file picker failed: %1": "Nabigo ang portal file picker: %1",
   "The selected clip has no length.": "Walang haba ang napiling clip.",
   "The XDG desktop portal file chooser is not available.": "Hindi available ang file chooser ng XDG desktop portal.",

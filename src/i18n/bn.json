@@ -24,6 +24,7 @@
   "Drop to add to the edit": "এডিটে যোগ করতে ছাড়ুন",
   "Export": "এক্সপোর্ট",
   "Export failed: %1": "এক্সপোর্ট ব্যর্থ: %1",
+  "Exporting": "এক্সপোর্ট হচ্ছে",
   "Exporting %1%": "এক্সপোর্ট হচ্ছে %1%",
   "ffmpeg failed.": "ffmpeg ব্যর্থ হয়েছে।",
   "ffmpeg is not installed.": "ffmpeg ইনস্টল করা নেই।",
@@ -63,6 +64,7 @@
     "other": "খোলা যায় না এমন %nটি ফাইল বাদ দেওয়া হয়েছে।"
   },
   "Split the clip at the playhead": "প্লেহেডে ক্লিপ ভাগ করুন",
+  "The export is still running, and quitting stops it. Quit anyway?": "এক্সপোর্ট এখনও চলছে, বেরিয়ে গেলে তা থেমে যাবে। তবুও বেরিয়ে যাবেন?",
   "The portal file picker failed: %1": "পোর্টাল ফাইল পিকার ব্যর্থ হয়েছে: %1",
   "The selected clip has no length.": "নির্বাচিত ক্লিপের কোনো দৈর্ঘ্য নেই।",
   "The XDG desktop portal file chooser is not available.": "XDG ডেস্কটপ পোর্টালের ফাইল চুজার পাওয়া যাচ্ছে না।",

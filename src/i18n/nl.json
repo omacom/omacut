@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Loslaten om aan de montage toe te voegen",
   "Export": "Exporteren",
   "Export failed: %1": "Exporteren mislukt: %1",
+  "Exporting": "Exporteren",
   "Exporting %1%": "Exporteren %1%",
   "ffmpeg failed.": "ffmpeg is mislukt.",
   "ffmpeg is not installed.": "ffmpeg is niet geïnstalleerd.",
@@ -63,6 +64,7 @@
     "other": "%n bestanden overgeslagen die niet kunnen worden geopend."
   },
   "Split the clip at the playhead": "Clip splitsen bij de afspeelkop",
+  "The export is still running, and quitting stops it. Quit anyway?": "Het exporteren is nog bezig en stopt als je afsluit. Toch afsluiten?",
   "The portal file picker failed: %1": "De bestandskiezer van het portaal is mislukt: %1",
   "The selected clip has no length.": "De geselecteerde clip heeft geen lengte.",
   "The XDG desktop portal file chooser is not available.": "De bestandskiezer van het XDG-desktopportaal is niet beschikbaar.",

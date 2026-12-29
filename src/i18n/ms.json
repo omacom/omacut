@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Lepaskan untuk menambah ke suntingan",
   "Export": "Eksport",
   "Export failed: %1": "Eksport gagal: %1",
+  "Exporting": "Mengeksport",
   "Exporting %1%": "Mengeksport %1%",
   "ffmpeg failed.": "ffmpeg gagal.",
   "ffmpeg is not installed.": "ffmpeg tidak dipasang.",
@@ -62,6 +63,7 @@
     "other": "Melangkau %n fail yang tidak dapat dibuka."
   },
   "Split the clip at the playhead": "Pisahkan klip di kedudukan main",
+  "The export is still running, and quitting stops it. Quit anyway?": "Eksport masih berjalan dan akan terhenti jika anda keluar. Keluar juga?",
   "The portal file picker failed: %1": "Pemilih fail portal gagal: %1",
   "The selected clip has no length.": "Klip yang dipilih tiada tempoh.",
   "The XDG desktop portal file chooser is not available.": "Pemilih fail portal desktop XDG tidak tersedia.",

@@ -24,6 +24,7 @@
   "Drop to add to the edit": "วางเพื่อเพิ่มลงในงานตัดต่อ",
   "Export": "ส่งออก",
   "Export failed: %1": "ส่งออกไม่สำเร็จ: %1",
+  "Exporting": "กำลังส่งออก",
   "Exporting %1%": "กำลังส่งออก %1%",
   "ffmpeg failed.": "ffmpeg ทำงานล้มเหลว",
   "ffmpeg is not installed.": "ไม่ได้ติดตั้ง ffmpeg",
@@ -62,6 +63,7 @@
     "other": "ข้ามไฟล์ที่เปิดไม่ได้ %n ไฟล์"
   },
   "Split the clip at the playhead": "แยกคลิปที่ตำแหน่งเล่น",
+  "The export is still running, and quitting stops it. Quit anyway?": "ยังส่งออกไม่เสร็จ และการออกจะหยุดการส่งออก จะออกเลยหรือไม่",
   "The portal file picker failed: %1": "ตัวเลือกไฟล์ของพอร์ทัลล้มเหลว: %1",
   "The selected clip has no length.": "คลิปที่เลือกไม่มีความยาว",
   "The XDG desktop portal file chooser is not available.": "ใช้ตัวเลือกไฟล์ของ XDG desktop portal ไม่ได้",

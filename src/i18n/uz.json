@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Montajga qoʻshish uchun tashlang",
   "Export": "Eksport",
   "Export failed: %1": "Eksport amalga oshmadi: %1",
+  "Exporting": "Eksport",
   "Exporting %1%": "Eksport: %1%",
   "ffmpeg failed.": "ffmpeg xato berdi.",
   "ffmpeg is not installed.": "ffmpeg oʻrnatilmagan.",
@@ -63,6 +64,7 @@
     "other": "Ochilmaydigan %n ta fayl oʻtkazib yuborildi."
   },
   "Split the clip at the playhead": "Klipni ijro kursorida boʻlish",
+  "The export is still running, and quitting stops it. Quit anyway?": "Eksport hali davom etmoqda, chiqsangiz to‘xtaydi. Baribir chiqilsinmi?",
   "The portal file picker failed: %1": "Portal fayl tanlagichida xato: %1",
   "The selected clip has no length.": "Tanlangan klipning uzunligi yoʻq.",
   "The XDG desktop portal file chooser is not available.": "XDG desktop portal fayl tanlagichi mavjud emas.",

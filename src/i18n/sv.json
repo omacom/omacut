@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Släpp för att lägga till i redigeringen",
   "Export": "Exportera",
   "Export failed: %1": "Exporten misslyckades: %1",
+  "Exporting": "Exporterar",
   "Exporting %1%": "Exporterar %1 %",
   "ffmpeg failed.": "ffmpeg misslyckades.",
   "ffmpeg is not installed.": "ffmpeg är inte installerat.",
@@ -63,6 +64,7 @@
     "other": "Hoppade över %n filer som inte går att öppna."
   },
   "Split the clip at the playhead": "Dela upp klippet vid uppspelningshuvudet",
+  "The export is still running, and quitting stops it. Quit anyway?": "Exporten pågår fortfarande och stoppas om du avslutar. Avsluta ändå?",
   "The portal file picker failed: %1": "Portalens filväljare misslyckades: %1",
   "The selected clip has no length.": "Det markerade klippet har ingen längd.",
   "The XDG desktop portal file chooser is not available.": "XDG-skrivbordsportalens filväljare är inte tillgänglig.",

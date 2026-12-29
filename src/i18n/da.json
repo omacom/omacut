@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Slip for at tilføje til redigeringen",
   "Export": "Eksporter",
   "Export failed: %1": "Eksport mislykkedes: %1",
+  "Exporting": "Eksporterer",
   "Exporting %1%": "Eksporterer %1 %",
   "ffmpeg failed.": "ffmpeg mislykkedes.",
   "ffmpeg is not installed.": "ffmpeg er ikke installeret.",
@@ -63,6 +64,7 @@
     "other": "%n filer, der ikke kan åbnes, blev sprunget over."
   },
   "Split the clip at the playhead": "Opdel klippet ved afspilningshovedet",
+  "The export is still running, and quitting stops it. Quit anyway?": "Eksporten kører stadig og stopper, hvis du afslutter. Afslut alligevel?",
   "The portal file picker failed: %1": "Portalens filvælger mislykkedes: %1",
   "The selected clip has no length.": "Det valgte klip har ingen længde.",
   "The XDG desktop portal file chooser is not available.": "XDG-skrivebordsportalens filvælger er ikke tilgængelig.",

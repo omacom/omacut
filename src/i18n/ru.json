@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Отпустите, чтобы добавить в монтаж",
   "Export": "Экспорт",
   "Export failed: %1": "Ошибка экспорта: %1",
+  "Exporting": "Экспорт",
   "Exporting %1%": "Экспорт: %1%",
   "ffmpeg failed.": "Ошибка ffmpeg.",
   "ffmpeg is not installed.": "ffmpeg не установлен.",
@@ -65,6 +66,7 @@
     "other": "Пропущено %n файла, которые не открываются."
   },
   "Split the clip at the playhead": "Разрезать клип по указателю",
+  "The export is still running, and quitting stops it. Quit anyway?": "Экспорт ещё идёт, и выход его прервёт. Всё равно выйти?",
   "The portal file picker failed: %1": "Ошибка окна выбора файлов портала: %1",
   "The selected clip has no length.": "У выбранного клипа нулевая длина.",
   "The XDG desktop portal file chooser is not available.": "Окно выбора файлов XDG desktop portal недоступно.",
