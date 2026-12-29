@@ -203,7 +203,8 @@ QImage frameAt(const QString &path, double time, int height, double before,
     QStringList args = {"-loglevel", "error", "-ss", QString::number(qMax(time - before, 0.0), 'f', 3)};
     if (before > 0.0)
         args << "-t" << QString::number(qMin(before, time), 'f', 3);
-    args << "-i" << path << "-frames:v" << "1"
+    // Match the first non-cover stream used for frame times and export.
+    args << "-i" << path << "-map" << "0:V:0" << "-frames:v" << "1"
          << "-vf" << QString("scale=-1:%1%2").arg(height).arg(before > 0.0 ? ",reverse" : "")
          << "-f" << "image2pipe" << "-vcodec" << "mjpeg" << "pipe:1";
     QProcess proc;
@@ -345,6 +346,7 @@ QStringList frameArgs(const QString &path, double frameTime, double keyframeTime
         "-ss", QString::number(jump, 'f', 6),
         "-i", path,
         "-ss", QString::number(target - jump, 'f', 6),
+        "-map", "0:V:0",
         "-frames:v", "1",
         "-vf", "scale=round(iw*sar):ih,setsar=1",
         pngPath,
