@@ -24,6 +24,7 @@
   "Drop to add to the edit": "رها کنید تا به تدوین اضافه شود",
   "Export": "خروجی",
   "Export failed: %1": "خروجی گرفتن ناموفق بود: %1",
+  "Exporting": "در حال خروجی گرفتن",
   "Exporting %1%": "در حال خروجی گرفتن %1%",
   "ffmpeg failed.": "ffmpeg ناموفق بود.",
   "ffmpeg is not installed.": "ffmpeg نصب نیست.",
@@ -63,6 +64,7 @@
     "other": "%n فایل که باز نمی‌شدند رد شدند."
   },
   "Split the clip at the playhead": "جدا کردن کلیپ در نشانگر پخش",
+  "The export is still running, and quitting stops it. Quit anyway?": "خروجی گرفتن هنوز در جریان است و خروج آن را متوقف می‌کند. باز هم خارج می‌شوید؟",
   "The portal file picker failed: %1": "انتخابگر فایل پورتال با خطا مواجه شد: %1",
   "The selected clip has no length.": "کلیپ انتخاب‌شده طولی ندارد.",
   "The XDG desktop portal file chooser is not available.": "انتخابگر فایل پورتال دسکتاپ XDG در دسترس نیست.",

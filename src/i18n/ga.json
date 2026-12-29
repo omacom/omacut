@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Scaoil chun é a chur leis an eagarthóireacht",
   "Export": "Easpórtáil",
   "Export failed: %1": "Theip ar an easpórtáil: %1",
+  "Exporting": "Ag easpórtáil",
   "Exporting %1%": "Ag easpórtáil %1%",
   "ffmpeg failed.": "Theip ar ffmpeg.",
   "ffmpeg is not installed.": "Níl ffmpeg suiteáilte.",
@@ -66,6 +67,7 @@
     "other": "Fágadh %n comhad ar lár nárbh fhéidir a oscailt."
   },
   "Split the clip at the playhead": "Scoilt an ghearrthóg ag an gceann seinnte",
+  "The export is still running, and quitting stops it. Quit anyway?": "Tá an t-easpórtáil fós ar siúl, agus stopfar é má scoireann tú. Scoir mar sin féin?",
   "The portal file picker failed: %1": "Theip ar roghnóir comhad na tairsí: %1",
   "The selected clip has no length.": "Níl aon fhad leis an ngearrthóg roghnaithe.",
   "The XDG desktop portal file chooser is not available.": "Níl roghnóir comhad thairseach deisce XDG ar fáil.",

@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Rilascia per aggiungerlo al montaggio",
   "Export": "Esporta",
   "Export failed: %1": "Esportazione non riuscita: %1",
+  "Exporting": "Esportazione",
   "Exporting %1%": "Esportazione %1%",
   "ffmpeg failed.": "Errore di ffmpeg.",
   "ffmpeg is not installed.": "ffmpeg non è installato.",
@@ -64,6 +65,7 @@
     "other": "%n file non apribili sono stati ignorati."
   },
   "Split the clip at the playhead": "Dividi la clip all'indicatore di riproduzione",
+  "The export is still running, and quitting stops it. Quit anyway?": "L'esportazione è ancora in corso e uscendo verrà interrotta. Uscire comunque?",
   "The portal file picker failed: %1": "Errore del selettore file del portale: %1",
   "The selected clip has no length.": "La clip selezionata non ha durata.",
   "The XDG desktop portal file chooser is not available.": "Il selettore file del portale desktop XDG non è disponibile.",

@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Deixeu anar per afegir-lo al muntatge",
   "Export": "Exporta",
   "Export failed: %1": "Ha fallat l'exportació: %1",
+  "Exporting": "S'està exportant",
   "Exporting %1%": "S'està exportant %1%",
   "ffmpeg failed.": "Ha fallat ffmpeg.",
   "ffmpeg is not installed.": "ffmpeg no està instal·lat.",
@@ -64,6 +65,7 @@
     "other": "S'han omès %n fitxers que no es poden obrir."
   },
   "Split the clip at the playhead": "Divideix el clip al capçal de reproducció",
+  "The export is still running, and quitting stops it. Quit anyway?": "L'exportació encara està en curs i, si sortiu, s'aturarà. Voleu sortir igualment?",
   "The portal file picker failed: %1": "Ha fallat el selector de fitxers del portal: %1",
   "The selected clip has no length.": "El clip seleccionat no té durada.",
   "The XDG desktop portal file chooser is not available.": "El selector de fitxers del portal d'escriptori XDG no està disponible.",

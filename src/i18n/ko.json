@@ -24,6 +24,7 @@
   "Drop to add to the edit": "놓아서 편집에 추가",
   "Export": "내보내기",
   "Export failed: %1": "내보내기 실패: %1",
+  "Exporting": "내보내는 중",
   "Exporting %1%": "내보내는 중 %1%",
   "ffmpeg failed.": "ffmpeg 실행에 실패했습니다.",
   "ffmpeg is not installed.": "ffmpeg가 설치되어 있지 않습니다.",
@@ -62,6 +63,7 @@
     "other": "열 수 없는 파일 %n개를 건너뛰었습니다."
   },
   "Split the clip at the playhead": "재생 위치에서 클립 분할",
+  "The export is still running, and quitting stops it. Quit anyway?": "아직 내보내는 중이며, 종료하면 중단됩니다. 그래도 종료하시겠습니까?",
   "The portal file picker failed: %1": "포털 파일 선택기 오류: %1",
   "The selected clip has no length.": "선택한 클립의 길이가 없습니다.",
   "The XDG desktop portal file chooser is not available.": "XDG 데스크톱 포털 파일 선택기를 사용할 수 없습니다.",

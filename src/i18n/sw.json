@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Dondosha ili kuongeza kwenye uhariri",
   "Export": "Hamisha",
   "Export failed: %1": "Imeshindwa kuhamisha: %1",
+  "Exporting": "Inahamisha",
   "Exporting %1%": "Inahamisha %1%",
   "ffmpeg failed.": "ffmpeg imeshindwa.",
   "ffmpeg is not installed.": "ffmpeg haijasakinishwa.",
@@ -63,6 +64,7 @@
     "other": "Faili %n zisizofunguka zimerukwa."
   },
   "Split the clip at the playhead": "Gawanya kipande kwenye kiashiria",
+  "The export is still running, and quitting stops it. Quit anyway?": "Uhamishaji bado unaendelea, na kuondoka kutausimamisha. Ondoka hata hivyo?",
   "The portal file picker failed: %1": "Kichagua faili cha lango kimeshindwa: %1",
   "The selected clip has no length.": "Kipande kilichochaguliwa hakina urefu.",
   "The XDG desktop portal file chooser is not available.": "Kichagua faili cha lango la eneo-kazi la XDG hakipatikani.",

@@ -24,6 +24,7 @@
   "Drop to add to the edit": "எடிட்டில் சேர்க்க இங்கே விடவும்",
   "Export": "ஏற்றுமதி",
   "Export failed: %1": "ஏற்றுமதி தோல்வி: %1",
+  "Exporting": "ஏற்றுமதி செய்கிறது",
   "Exporting %1%": "ஏற்றுமதி செய்கிறது %1%",
   "ffmpeg failed.": "ffmpeg தோல்வியடைந்தது.",
   "ffmpeg is not installed.": "ffmpeg நிறுவப்படவில்லை.",
@@ -63,6 +64,7 @@
     "other": "திறக்க முடியாத %n கோப்புகள் தவிர்க்கப்பட்டன."
   },
   "Split the clip at the playhead": "பிளேஹெட்டில் கிளிப்பைப் பிரி",
+  "The export is still running, and quitting stops it. Quit anyway?": "ஏற்றுமதி இன்னும் நடந்துகொண்டிருக்கிறது, வெளியேறினால் அது நின்றுவிடும். இருந்தாலும் வெளியேறவா?",
   "The portal file picker failed: %1": "போர்ட்டல் கோப்புத் தேர்வி தோல்வியடைந்தது: %1",
   "The selected clip has no length.": "தேர்ந்தெடுத்த கிளிப்புக்கு நீளம் இல்லை.",
   "The XDG desktop portal file chooser is not available.": "XDG டெஸ்க்டாப் போர்ட்டல் கோப்புத் தேர்வி கிடைக்கவில்லை.",

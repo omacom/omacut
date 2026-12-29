@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Kurguya eklemek için bırakın",
   "Export": "Dışa aktar",
   "Export failed: %1": "Dışa aktarma başarısız: %1",
+  "Exporting": "Dışa aktarılıyor",
   "Exporting %1%": "Dışa aktarılıyor %%1",
   "ffmpeg failed.": "ffmpeg başarısız oldu.",
   "ffmpeg is not installed.": "ffmpeg kurulu değil.",
@@ -63,6 +64,7 @@
     "other": "Açılamayan %n dosya atlandı."
   },
   "Split the clip at the playhead": "Klibi oynatma imlecinden böl",
+  "The export is still running, and quitting stops it. Quit anyway?": "Dışa aktarma hâlâ sürüyor ve çıkarsanız durur. Yine de çıkılsın mı?",
   "The portal file picker failed: %1": "Portal dosya seçicisi başarısız oldu: %1",
   "The selected clip has no length.": "Seçili klibin süresi yok.",
   "The XDG desktop portal file chooser is not available.": "XDG masaüstü portalı dosya seçicisi kullanılamıyor.",

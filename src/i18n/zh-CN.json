@@ -24,6 +24,7 @@
   "Drop to add to the edit": "拖放以添加到剪辑",
   "Export": "导出",
   "Export failed: %1": "导出失败：%1",
+  "Exporting": "正在导出",
   "Exporting %1%": "正在导出 %1%",
   "ffmpeg failed.": "ffmpeg 运行失败。",
   "ffmpeg is not installed.": "未安装 ffmpeg。",
@@ -62,6 +63,7 @@
     "other": "已跳过 %n 个无法打开的文件。"
   },
   "Split the clip at the playhead": "在播放头处分割片段",
+  "The export is still running, and quitting stops it. Quit anyway?": "仍在导出，退出会中止导出。仍要退出吗？",
   "The portal file picker failed: %1": "门户文件选择器出错：%1",
   "The selected clip has no length.": "所选片段没有时长。",
   "The XDG desktop portal file chooser is not available.": "XDG 桌面门户文件选择器不可用。",

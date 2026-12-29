@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Eliberează pentru a-l adăuga la montaj",
   "Export": "Exportă",
   "Export failed: %1": "Exportul a eșuat: %1",
+  "Exporting": "Se exportă",
   "Exporting %1%": "Se exportă %1%",
   "ffmpeg failed.": "ffmpeg a eșuat.",
   "ffmpeg is not installed.": "ffmpeg nu este instalat.",
@@ -64,6 +65,7 @@
     "other": "Au fost omise %n de fișiere care nu se deschid."
   },
   "Split the clip at the playhead": "Împarte clipul la cursorul de redare",
+  "The export is still running, and quitting stops it. Quit anyway?": "Exportul este încă în curs, iar ieșirea îl oprește. Ieși oricum?",
   "The portal file picker failed: %1": "Selectorul de fișiere al portalului a eșuat: %1",
   "The selected clip has no length.": "Clipul selectat nu are durată.",
   "The XDG desktop portal file chooser is not available.": "Selectorul de fișiere al portalului desktop XDG nu este disponibil.",

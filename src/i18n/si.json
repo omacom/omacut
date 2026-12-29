@@ -24,6 +24,7 @@
   "Drop to add to the edit": "සංස්කරණයට එක් කිරීමට දමන්න",
   "Export": "අපනයනය",
   "Export failed: %1": "අපනයනය අසාර්ථක විය: %1",
+  "Exporting": "අපනයනය කරමින්",
   "Exporting %1%": "අපනයනය කරමින් %1%",
   "ffmpeg failed.": "ffmpeg අසාර්ථක විය.",
   "ffmpeg is not installed.": "ffmpeg ස්ථාපනය කර නැත.",
@@ -63,6 +64,7 @@
     "other": "විවෘත නොවන ගොනු %n ක් මඟ හැරිණි."
   },
   "Split the clip at the playhead": "ප්ලේහෙඩ් හිදී ක්ලිපය බෙදන්න",
+  "The export is still running, and quitting stops it. Quit anyway?": "අපනයනය තවමත් සිදු වෙමින් පවතී, ඉවත් වුවහොත් එය නවතී. කෙසේ වෙතත් ඉවත් වන්නද?",
   "The portal file picker failed: %1": "පෝටල් ගොනු තෝරකය අසාර්ථක විය: %1",
   "The selected clip has no length.": "තෝරාගත් ක්ලිපයට දිගක් නැත.",
   "The XDG desktop portal file chooser is not available.": "XDG ඩෙස්ක්ටොප් පෝටල් ගොනු තෝරකය නොමැත.",

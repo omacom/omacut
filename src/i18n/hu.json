@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Ejtse ide, hogy hozzáadja a vágáshoz",
   "Export": "Exportálás",
   "Export failed: %1": "Az exportálás sikertelen: %1",
+  "Exporting": "Exportálás",
   "Exporting %1%": "Exportálás: %1%",
   "ffmpeg failed.": "Az ffmpeg hibát jelzett.",
   "ffmpeg is not installed.": "Az ffmpeg nincs telepítve.",
@@ -63,6 +64,7 @@
     "other": "%n fájl kihagyva, mert nem nyitható meg."
   },
   "Split the clip at the playhead": "Klip kettévágása a lejátszófejnél",
+  "The export is still running, and quitting stops it. Quit anyway?": "Az exportálás még folyamatban van, és a kilépés leállítja. Mégis kilép?",
   "The portal file picker failed: %1": "A portál fájlválasztója hibát jelzett: %1",
   "The selected clip has no length.": "A kijelölt klipnek nincs hossza.",
   "The XDG desktop portal file chooser is not available.": "Az XDG desktop portal fájlválasztója nem érhető el.",

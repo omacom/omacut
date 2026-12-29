@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Slepptu til að bæta við klippinguna",
   "Export": "Flytja út",
   "Export failed: %1": "Útflutningur mistókst: %1",
+  "Exporting": "Flytur út",
   "Exporting %1%": "Flytur út %1%",
   "ffmpeg failed.": "ffmpeg mistókst.",
   "ffmpeg is not installed.": "ffmpeg er ekki uppsett.",
@@ -63,6 +64,7 @@
     "other": "Sleppti %n skrám sem ekki er hægt að opna."
   },
   "Split the clip at the playhead": "Skipta bútnum við spilunarbendilinn",
+  "The export is still running, and quitting stops it. Quit anyway?": "Útflutningurinn er enn í gangi og stöðvast ef þú hættir. Hætta samt?",
   "The portal file picker failed: %1": "Skráaval gáttarinnar mistókst: %1",
   "The selected clip has no length.": "Valinn bútur hefur enga lengd.",
   "The XDG desktop portal file chooser is not available.": "Skráaval XDG-skjáborðsgáttarinnar er ekki tiltækt.",

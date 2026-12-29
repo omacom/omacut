@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Atlaidiet, lai pievienotu montāžai",
   "Export": "Eksportēt",
   "Export failed: %1": "Eksportēšana neizdevās: %1",
+  "Exporting": "Eksportē",
   "Exporting %1%": "Eksportē %1%",
   "ffmpeg failed.": "ffmpeg darbība neizdevās.",
   "ffmpeg is not installed.": "ffmpeg nav instalēts.",
@@ -64,6 +65,7 @@
     "other": "Izlaisti %n faili, kurus nevar atvērt."
   },
   "Split the clip at the playhead": "Sadalīt klipu pie atskaņošanas kursora",
+  "The export is still running, and quitting stops it. Quit anyway?": "Eksportēšana vēl notiek, un izejot tā tiks pārtraukta. Tomēr iziet?",
   "The portal file picker failed: %1": "Portāla failu atlasītāja kļūda: %1",
   "The selected clip has no length.": "Atlasītajam klipam nav garuma.",
   "The XDG desktop portal file chooser is not available.": "XDG darbvirsmas portāla failu atlasītājs nav pieejams.",

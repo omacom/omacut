@@ -24,6 +24,7 @@
   "Drop to add to the edit": "ドロップして編集に追加",
   "Export": "書き出す",
   "Export failed: %1": "書き出しに失敗しました: %1",
+  "Exporting": "書き出し中",
   "Exporting %1%": "書き出し中 %1%",
   "ffmpeg failed.": "ffmpeg でエラーが発生しました。",
   "ffmpeg is not installed.": "ffmpeg がインストールされていません。",
@@ -62,6 +63,7 @@
     "other": "開けないファイルを %n 件スキップしました。"
   },
   "Split the clip at the playhead": "再生位置でクリップを分割",
+  "The export is still running, and quitting stops it. Quit anyway?": "書き出しはまだ進行中で、終了すると中止されます。終了しますか？",
   "The portal file picker failed: %1": "ポータルのファイル選択ダイアログでエラーが発生しました: %1",
   "The selected clip has no length.": "選択したクリップに長さがありません。",
   "The XDG desktop portal file chooser is not available.": "XDG デスクトップポータルのファイル選択ダイアログを利用できません。",

@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Lisää muokkaukseen pudottamalla",
   "Export": "Vie",
   "Export failed: %1": "Vienti epäonnistui: %1",
+  "Exporting": "Viedään",
   "Exporting %1%": "Viedään %1 %",
   "ffmpeg failed.": "ffmpeg epäonnistui.",
   "ffmpeg is not installed.": "Ohjelmaa ffmpeg ei ole asennettu.",
@@ -63,6 +64,7 @@
     "other": "Ohitettiin %n tiedostoa, joita ei voi avata."
   },
   "Split the clip at the playhead": "Jaa leike toistokohdasta",
+  "The export is still running, and quitting stops it. Quit anyway?": "Vienti on vielä kesken, ja lopettaminen keskeyttää sen. Lopetetaanko silti?",
   "The portal file picker failed: %1": "Portaalin tiedostonvalitsin epäonnistui: %1",
   "The selected clip has no length.": "Valitulla leikkeellä ei ole pituutta.",
   "The XDG desktop portal file chooser is not available.": "XDG-työpöytäportaalin tiedostonvalitsin ei ole käytettävissä.",

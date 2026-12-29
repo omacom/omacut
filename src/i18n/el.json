@@ -24,6 +24,7 @@
   "Drop to add to the edit": "Αφήστε το για προσθήκη στο μοντάζ",
   "Export": "Εξαγωγή",
   "Export failed: %1": "Η εξαγωγή απέτυχε: %1",
+  "Exporting": "Εξαγωγή",
   "Exporting %1%": "Εξαγωγή %1%",
   "ffmpeg failed.": "Το ffmpeg απέτυχε.",
   "ffmpeg is not installed.": "Το ffmpeg δεν είναι εγκατεστημένο.",
@@ -63,6 +64,7 @@
     "other": "Παραλείφθηκαν %n αρχεία που δεν ανοίγουν."
   },
   "Split the clip at the playhead": "Διαχωρισμός κλιπ στην κεφαλή αναπαραγωγής",
+  "The export is still running, and quitting stops it. Quit anyway?": "Η εξαγωγή βρίσκεται ακόμη σε εξέλιξη και η έξοδος θα τη σταματήσει. Έξοδος παρ' όλα αυτά;",
   "The portal file picker failed: %1": "Ο επιλογέας αρχείων της πύλης απέτυχε: %1",
   "The selected clip has no length.": "Το επιλεγμένο κλιπ δεν έχει διάρκεια.",
   "The XDG desktop portal file chooser is not available.": "Ο επιλογέας αρχείων της πύλης επιφάνειας εργασίας XDG δεν είναι διαθέσιμος.",
