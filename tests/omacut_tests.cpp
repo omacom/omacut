@@ -350,6 +350,7 @@ private slots:
     void saveFrameSquaresStretchedPixels();
     void shownFrameIsTheLastToStartByThen();
     void saveFrameTakesTheFrameOnScreen();
+    void frameExtractionUsesTheProbedVideoStream();
     void exportOddSizedWebmWritesEvenMp4();
     void exportKeepsOnlyTheClipsFromTheDialog();
     void exportJoinsDifferentVideos();
@@ -1126,6 +1127,29 @@ void BackendTests::saveFrameSquaresStretchedPixels() {
     backend.saveFrame(0.0);
     QTRY_COMPARE_WITH_TIMEOUT(savedSpy.count(), 1, 10000);
     QCOMPARE(QImage(savedSpy.first().at(0).toString()).size(), QSize(53, 30));
+}
+
+void BackendTests::frameExtractionUsesTheProbedVideoStream() {
+    // With no default track, ffmpeg automatically selects the largest video.
+    const QString path = m_dir.filePath(QStringLiteral("two-tracks.mkv"));
+    const QString ffmpegBin = ffmpeg::toolPath(QStringLiteral("ffmpeg"));
+    QProcess proc;
+    proc.start(ffmpegBin, {
+        "-v", "error", "-f", "lavfi", "-i", "color=red:size=64x48:rate=2:duration=1",
+        "-f", "lavfi", "-i", "color=blue:size=96x48:rate=2:duration=1",
+        "-map", "0:v", "-map", "1:v", "-c:v", "libx264",
+        "-disposition:v:0", "0", "-disposition:v:1", "0", "-y", path,
+    });
+    QVERIFY(proc.waitForFinished(10000) && proc.exitCode() == 0);
+    const auto info = ffmpeg::probe(path);
+    QVERIFY(info.ok);
+    QCOMPARE(info.width, 64);
+    QCOMPARE(ffmpeg::thumbnail(path, 0.0, 24).size(), QSize(32, 24));
+
+    const QString png = m_dir.filePath(QStringLiteral("first-track.png"));
+    proc.start(ffmpegBin, ffmpeg::frameArgs(path, 0.0, 0.0, png));
+    QVERIFY(proc.waitForFinished(10000) && proc.exitCode() == 0);
+    QCOMPARE(QImage(png).size(), QSize(info.width, info.height));
 }
 
 void BackendTests::exportClipWritesMp4() {
