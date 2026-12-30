@@ -100,14 +100,12 @@ public:
     int openCount = 0;
     int exportCount = 0;
     QUrl lastSuggestedUrl;
-    QList<int> lastScaleHeights;
 
     void openVideo() override { ++openCount; }
 
-    void exportVideo(const QUrl &suggestedUrl, const QList<int> &scaleHeights) override {
+    void exportVideo(const QUrl &suggestedUrl) override {
         ++exportCount;
         lastSuggestedUrl = suggestedUrl;
-        lastScaleHeights = scaleHeights;
     }
 };
 
@@ -172,8 +170,10 @@ public:
         ++addCount;
         lastAddAt = t;
     }
-    Q_INVOKABLE void exportDialog() {
+    Q_INVOKABLE QList<int> exportQualities() const { return qualities; }
+    Q_INVOKABLE void exportDialog(int scaleHeight) {
         ++exportCount;
+        exportedHeight = scaleHeight;
         exportedClips = timeline.clips();
     }
     Q_INVOKABLE void saveFrame(double) {}
@@ -201,6 +201,8 @@ public:
     int addCount = 0;
     double lastAddAt = -1;
     int exportCount = 0;
+    int exportedHeight = -1;
+    QList<int> qualities;
 
 signals:
     void infoChanged();
@@ -390,6 +392,7 @@ private slots:
     void qmlQuitConfirmsUnexportedEdit();
     void qmlQuitAsksWhileExporting();
     void qmlOpenConfirmsUnexportedEdit();
+    void qmlExportAsksForQuality();
     void qmlHelpOverlayBlocksEditingKeys();
     void timelineSplitsTrimsAndJoins();
     void timelineUndoesAGestureAsOneStep();
@@ -852,7 +855,7 @@ void BackendTests::exportDialogDelegatesSuggestedUrl() {
     QVERIFY(backend.load(videoUrl()));
     waitForProbe(backend);
     waitForBackgroundWork(backend);
-    backend.exportDialog();
+    backend.exportDialog(0);
 
     QCOMPARE(picker->exportCount, 1);
     QCOMPARE(picker->lastSuggestedUrl,
@@ -1337,12 +1340,12 @@ void BackendTests::exportKeepsOnlyTheClipsFromTheDialog() {
     QVERIFY(timeline->unexported());
 
     // Edits made while the dialog is open don't change what it exports.
-    backend.exportDialog();
+    backend.exportDialog(0);
     const edit::Clips exported = timeline->clips();
     timeline->removeClip(0);
 
     const QString outPath = m_dir.filePath(QStringLiteral("spliced.mp4"));
-    emit picker->exportSelected(QUrl::fromLocalFile(outPath), 0);
+    emit picker->exportSelected(QUrl::fromLocalFile(outPath));
     QTRY_VERIFY_WITH_TIMEOUT(doneSpy.count() + failedSpy.count() > 0, 20000);
     QCOMPARE(failedSpy.count(), 0);
 
@@ -2562,6 +2565,54 @@ void BackendTests::qmlOpenConfirmsUnexportedEdit() {
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(open));
     QTRY_COMPARE_WITH_TIMEOUT(backend.openCount, 1, 3000);
     QCOMPARE(window->property("openConfirmVisible").toBool(), false);
+}
+
+void BackendTests::qmlExportAsksForQuality() {
+    ShortcutBackend backend(placeholderUrl(m_dir), 20.0);
+    QmlHarness harness(backend);
+    QQuickWindow *window = showEditor(harness, backend);
+    QVERIFY2(window, qPrintable(mainQmlPath()));
+    const auto asking = [window] { return window->property("qualityVisible").toBool(); };
+
+    // Nothing to scale down to: straight to the file dialog.
+    QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+    QTRY_COMPARE_WITH_TIMEOUT(backend.exportCount, 1, 3000);
+    QCOMPARE(backend.exportedHeight, 0);
+    QVERIFY(!asking());
+
+    // Escape and closing the window put the question away, exporting nothing.
+    backend.qualities = {1080, 720};
+    QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+    QTRY_VERIFY_WITH_TIMEOUT(asking(), 3000);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY_WITH_TIMEOUT(!asking(), 3000);
+    QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+    QTRY_VERIFY_WITH_TIMEOUT(asking(), 3000);
+    window->close();
+    QTRY_VERIFY_WITH_TIMEOUT(!asking(), 3000);
+    QVERIFY(window->isVisible());
+    QCOMPARE(backend.exportCount, 1);
+
+    // Return keeps the original size; a click or a digit scales it down.
+    QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+    QTRY_VERIFY_WITH_TIMEOUT(asking(), 3000);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE_WITH_TIMEOUT(backend.exportCount, 2, 3000);
+    QCOMPARE(backend.exportedHeight, 0);
+    QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+    QTRY_VERIFY_WITH_TIMEOUT(asking(), 3000);
+    QQuickItem *button = dialogButton(window, QStringLiteral("1080p"));
+    QVERIFY(button);
+    QTRY_VERIFY_WITH_TIMEOUT(button->x() > 0, 3000);  // laid out beside the first
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, itemCenter(button));
+    QTRY_COMPARE_WITH_TIMEOUT(backend.exportCount, 3, 3000);
+    QCOMPARE(backend.exportedHeight, 1080);
+    QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+    QTRY_VERIFY_WITH_TIMEOUT(asking(), 3000);
+    QTest::keyClick(window, Qt::Key_7);
+    QTRY_COMPARE_WITH_TIMEOUT(backend.exportCount, 4, 3000);
+    QCOMPARE(backend.exportedHeight, 720);
+    QVERIFY(!asking());
 }
 
 void BackendTests::qmlHelpOverlayBlocksEditingKeys() {

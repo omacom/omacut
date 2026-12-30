@@ -106,8 +106,8 @@ void Backend::wireFilePicker() {
         else
             load(url);
     });
-    connect(m_filePicker, &FilePicker::exportSelected, this, [this](const QUrl &url, int scaleHeight) {
-        exportClips(url, m_exportDialogClips, scaleHeight);
+    connect(m_filePicker, &FilePicker::exportSelected, this, [this](const QUrl &url) {
+        exportClips(url, m_exportDialogClips, m_exportDialogHeight);
     });
     connect(m_filePicker, &FilePicker::failed, this, &Backend::loadError);
 }
@@ -312,13 +312,18 @@ void Backend::addVideoDialog(double t) {
     m_filePicker->openVideo();
 }
 
-void Backend::exportDialog() {
+void Backend::exportDialog(int scaleHeight) {
     if (m_videos.isEmpty())
         return;
 
     m_exportDialogClips = m_timeline.clips();
-    const ffmpeg::VideoInfo &frame = m_videos.value(m_exportDialogClips.value(0).source).info;
-    m_filePicker->exportVideo(suggestedExportUrl(), exportHeights(frame.width, frame.height));
+    m_exportDialogHeight = scaleHeight;
+    m_filePicker->exportVideo(suggestedExportUrl());
+}
+
+QList<int> Backend::exportQualities() const {
+    const ffmpeg::VideoInfo frame = m_videos.value(m_timeline.clips().value(0).source).info;
+    return exportHeights(frame.width, frame.height);
 }
 
 void Backend::stepFrame(double t, int direction) {

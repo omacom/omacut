@@ -58,8 +58,12 @@ public:
     // Open native desktop file dialogs.
     Q_INVOKABLE void openVideoDialog();
     Q_INVOKABLE void addVideoDialog(double t);
-    // Exports the clips as they are when the dialog opens.
-    Q_INVOKABLE void exportDialog();
+    // Exports the clips as they are when the dialog opens. A non-zero
+    // scaleHeight is one of exportQualities().
+    Q_INVOKABLE void exportDialog(int scaleHeight);
+    // The downscale heights to offer for the edit: exportHeights() of its
+    // first clip's video, which gives the export its frame size.
+    Q_INVOKABLE QList<int> exportQualities() const;
 
     // Suggested "<name>_trimmed.mp4" target next to the source.
     QUrl suggestedExportUrl() const;
@@ -144,6 +148,7 @@ private:
     bool m_adding = false;
     double m_addAt = 0.0;
     edit::Clips m_exportDialogClips;
+    int m_exportDialogHeight = 0;
     bool m_busy = false;
     bool m_probing = false;
     QList<PendingVideo> m_probeQueue;

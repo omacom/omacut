@@ -23,6 +23,10 @@ ApplicationWindow {
     property bool helpVisible: false
     property bool quitConfirmVisible: false
     property bool openConfirmVisible: false
+    property bool qualityVisible: false
+    // What the export can be scaled down to, set before the question shows:
+    // its buttons are made from this, and the first takes the focus.
+    property var exportQualities: []
     readonly property string statusText: noticeText !== "" ? noticeText : backend.status
     // Right-to-left languages mirror the window; the Translator sets the
     // application's layout direction.
@@ -38,7 +42,7 @@ ApplicationWindow {
     // Editing shortcuts go quiet while a dialog or the help overlay is up,
     // a probe is about to replace the timeline, or a handle is dragged.
     // A confirmation or the shortcuts overlay is up, and has the keyboard.
-    readonly property bool overlayOpen: quitConfirmVisible || openConfirmVisible || helpVisible
+    readonly property bool overlayOpen: quitConfirmVisible || openConfirmVisible || qualityVisible || helpVisible
     readonly property bool editing: hasVideo && timeline.duration > 0 && !overlayOpen && !backend.probing && !editBar.interacting
 
     Material.theme: Material.Dark
@@ -84,7 +88,13 @@ ApplicationWindow {
         if (!win.hasVideo || timeline.duration <= 0 || backend.busy)
             return;
         player.pause();
-        backend.exportDialog();
+        // Asked here, not in the file dialog: a portal may leave out the
+        // choices an app adds to it, and Omarchy's does.
+        exportQualities = backend.exportQualities();
+        if (exportQualities.length > 0)
+            qualityVisible = true;
+        else
+            backend.exportDialog(0);
     }
     function ensureAudioOutput() {
         if (audioOutput === null && win.hasVideo)
@@ -172,6 +182,11 @@ ApplicationWindow {
         if (win.openConfirmVisible) {
             close.accepted = false;
             win.openConfirmVisible = false;
+            return;
+        }
+        if (win.qualityVisible) {
+            close.accepted = false;
+            win.qualityVisible = false;
             return;
         }
         if (win.quitAsks) {
@@ -389,7 +404,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+S"
         context: Qt.ApplicationShortcut
-        enabled: win.hasVideo && timeline.duration > 0 && !backend.busy && !win.helpVisible && !win.openConfirmVisible
+        enabled: win.hasVideo && timeline.duration > 0 && !backend.busy && !win.helpVisible && !win.openConfirmVisible && !win.qualityVisible
         onActivated: {
             win.quitConfirmVisible = false;
             exportVideo();
@@ -423,7 +438,7 @@ ApplicationWindow {
         sequence: "?"
         context: Qt.ApplicationShortcut
         onActivated: {
-            if (!win.quitConfirmVisible && !win.openConfirmVisible)
+            if (!win.quitConfirmVisible && !win.openConfirmVisible && !win.qualityVisible)
                 win.helpVisible = !win.helpVisible;
         }
     }
@@ -436,6 +451,8 @@ ApplicationWindow {
                 win.quitConfirmVisible = false;
             else if (win.openConfirmVisible)
                 win.openConfirmVisible = false;
+            else if (win.qualityVisible)
+                win.qualityVisible = false;
             else if (win.helpVisible)
                 win.helpVisible = false;
         }
@@ -1085,6 +1102,20 @@ ApplicationWindow {
             win.openConfirmVisible = false;
             if (index === 1)
                 backend.openVideoDialog();
+        }
+    }
+
+    // --- export quality, when the video can be scaled down ---
+    ConfirmDialog {
+        visible: win.qualityVisible
+        title: qsTr("Quality")
+        buttons: [{ text: qsTr("Original"), mnemonic: "O", primary: true }].concat(
+            win.exportQualities.map((height) => ({ text: height + "p", mnemonic: String(height)[0] })))
+        onDismissed: win.qualityVisible = false
+        onChosen: (index) => {
+            var height = index > 0 ? win.exportQualities[index - 1] : 0;
+            win.qualityVisible = false;
+            backend.exportDialog(height);
         }
     }
 
